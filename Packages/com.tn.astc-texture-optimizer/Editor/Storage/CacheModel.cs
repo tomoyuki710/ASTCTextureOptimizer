@@ -1,0 +1,109 @@
+using System;
+using System.Collections.Generic;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>
+    /// キャッシュファイル（GUID ごとに 1 ファイル、仕様第10.2節）。JsonUtility で読み書きするため、
+    /// 値の無い数値は has フラグで表し、NaN / Infinity は書かない。
+    /// </summary>
+    [Serializable]
+    public sealed class CacheFile
+    {
+        public const int CurrentSchemaVersion = 1;
+
+        public int schemaVersion = CurrentSchemaVersion;
+        public string guid;
+        public List<CacheSource> sources = new List<CacheSource>();
+    }
+
+    /// <summary>同じ入力指紋に属する情報（現行の状態と候補の測定値）。</summary>
+    [Serializable]
+    public sealed class CacheSource
+    {
+        public string sourceFingerprint;
+
+        // 現行の実インポート結果（インポートせずに結果を組み立てるために使う）。
+        public string currentFormat;
+        public int currentQuality;
+        public bool isCurrentAstc;
+        public int width;
+        public int height;
+        public int mipCount;
+        public string usage;
+
+        public List<CacheCandidate> candidates = new List<CacheCandidate>();
+    }
+
+    [Serializable]
+    public sealed class CacheCandidate
+    {
+        public string format;
+        public int quality;
+        public long payloadBytes;
+        public string usage;
+        public List<CacheColorMip> colorMips = new List<CacheColorMip>();
+        public List<CacheAlphaMip> alphaMips = new List<CacheAlphaMip>();
+    }
+
+    [Serializable]
+    public sealed class CacheColorMip
+    {
+        public int mipLevel;
+        public int width;
+        public int height;
+        public double meanDeltaE;
+        public double p95DeltaE;
+        public double p99DeltaE;
+        public double maxDeltaE;
+        public bool isExactMatch;
+        public double psnr;
+        public bool hasSsim;
+        public double ssim;
+        public int ssimWindow;
+        public int tileSize;
+        public bool hasMinTileSsim;
+        public double minTileSsim;
+        public bool hasMaxTileMeanDeltaE;
+        public double maxTileMeanDeltaE;
+        public int worstTileX;
+        public int worstTileY;
+        public int highEdgeTileCount;
+        public bool hasHighEdgeMinTileSsim;
+        public double highEdgeMinTileSsim;
+        public bool hasHighEdgeMaxTileMeanDeltaE;
+        public double highEdgeMaxTileMeanDeltaE;
+    }
+
+    [Serializable]
+    public sealed class CacheAlphaMip
+    {
+        public int mipLevel;
+        public int width;
+        public int height;
+        public double alphaMae;
+        public double alphaP95;
+        public double alphaP99;
+        public double alphaMax;
+        public bool hasMaxTileAlphaMae;
+        public double maxTileAlphaMae;
+        public List<CacheCutoff> cutoffs = new List<CacheCutoff>();
+        public List<CacheComposite> composites = new List<CacheComposite>();
+    }
+
+    [Serializable]
+    public sealed class CacheCutoff
+    {
+        public double cutoff;
+        public double mismatchRate;
+        public double areaDifferencePp;
+        public double referenceOpaqueRate;
+    }
+
+    [Serializable]
+    public sealed class CacheComposite
+    {
+        public string background;
+        public CacheColorMip color;
+    }
+}

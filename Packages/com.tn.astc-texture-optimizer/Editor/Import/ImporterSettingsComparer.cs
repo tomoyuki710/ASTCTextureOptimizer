@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using UnityEditor;
+using Object = UnityEngine.Object;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -56,7 +57,8 @@ namespace AstcTextureOptimizer.Editor
             return false;
         }
 
-        private static Dictionary<string, string> Collect(TextureImporter importer)
+        /// <summary>シリアライズ済み設定のプロパティパスと値（キャッシュの入力指紋にも使う）。</summary>
+        public static Dictionary<string, string> Collect(TextureImporter importer)
         {
             Dictionary<string, string> values = new Dictionary<string, string>(StringComparer.Ordinal);
             using (SerializedObject serializedObject = new SerializedObject(importer))
@@ -95,7 +97,9 @@ namespace AstcTextureOptimizer.Editor
                 case SerializedPropertyType.Enum:
                     return property.intValue.ToString(CultureInfo.InvariantCulture);
                 case SerializedPropertyType.ObjectReference:
-                    return property.objectReferenceInstanceIDValue.ToString(CultureInfo.InvariantCulture);
+                    // instance ID は Editor の再起動で変わるため、参照先の GUID で表す。
+                    Object reference = property.objectReferenceValue;
+                    return reference != null ? AssetDatabase.AssetPathToGUID(AssetDatabase.GetAssetPath(reference)) : "null";
                 default:
                     return null;
             }
