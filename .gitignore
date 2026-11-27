@@ -136,3 +136,13 @@ crashlytics-build.properties
 
 # Auto-generated cache in Assets folder
 /[Aa]ssets/[Ss]ceneDependencyCache*
+
+# ASTC Texture Optimizer: 一時評価アセット（ツールが自動生成・自動削除）
+/[Aa]ssets/__AstcOptimizerTemp/
+/[Aa]ssets/__AstcOptimizerTemp.meta
+
+# ローカル専用（コミットしない）
+/.claude/
+/.uloop/
+/tasks/
+/docs/

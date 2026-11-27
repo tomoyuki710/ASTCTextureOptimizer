@@ -1,0 +1,120 @@
+using System;
+using System.IO;
+using UnityEditor;
+using UnityEngine;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>
+    /// 一時評価アセットの作業領域 Assets/__AstcOptimizerTemp/&lt;session-id&gt;/（仕様第10.5節、第2.1節）。
+    /// 有効な Assets 内素材のバイトだけを複製し（.meta は複製しない＝新 GUID）、
+    /// 所有マーカーで確認できる自セッションのフォルダだけを削除する。
+    /// </summary>
+    public sealed class TemporaryTextureWorkspace : IDisposable
+    {
+        /// <summary>'.' 始まりのため AssetDatabase にはインポートされない。</summary>
+        public const string OwnerMarkerFileName = ".astc-optimizer-session";
+
+        private int _copyCount;
+        private bool _isDisposed;
+
+        private TemporaryTextureWorkspace(string sessionId, string sessionFolder)
+        {
+            SessionId = sessionId;
+            SessionFolder = sessionFolder;
+        }
+
+        public string SessionId { get; }
+
+        /// <summary>セッションフォルダの AssetDatabase パス。</summary>
+        public string SessionFolder { get; }
+
+        public static TemporaryTextureWorkspace Create()
+        {
+            if (!AssetDatabase.IsValidFolder(TextureTargetScope.ToolTemporaryRoot))
+            {
+                AssetDatabase.CreateFolder(TextureTargetScope.AssetsRoot, Path.GetFileName(TextureTargetScope.ToolTemporaryRoot));
+            }
+
+            string sessionId = Guid.NewGuid().ToString("N");
+            AssetDatabase.CreateFolder(TextureTargetScope.ToolTemporaryRoot, sessionId);
+            string sessionFolder = $"{TextureTargetScope.ToolTemporaryRoot}/{sessionId}";
+
+            File.WriteAllText(Path.Combine(ToFullPath(sessionFolder), OwnerMarkerFileName), sessionId);
+            return new TemporaryTextureWorkspace(sessionId, sessionFolder);
+        }
+
+        /// <summary>
+        /// 元画像ファイルのバイトを作業領域へ複製してインポートする。元アセットと .meta には触れない。
+        /// </summary>
+        public string CreateWorkingCopy(string sourceGuid)
+        {
+            ThrowIfDisposed();
+
+            ScopeCheckResult scope = TextureTargetScope.ResolveGuid(sourceGuid);
+            if (!scope.IsInScope)
+            {
+                throw new InvalidOperationException($"対象範囲外のアセットは複製できません: {scope.Path} ({scope.Describe()})");
+            }
+
+            _copyCount++;
+            string fileName = $"w{_copyCount}_{Path.GetFileName(scope.Path)}";
+            string destinationAssetPath = $"{SessionFolder}/{fileName}";
+
+            File.Copy(ToFullPath(scope.Path), ToFullPath(destinationAssetPath), false);
+            AssetDatabase.ImportAsset(destinationAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            return destinationAssetPath;
+        }
+
+        /// <summary>自セッションの作業パスか（他セッションや元アセットを変更しないための確認）。</summary>
+        public bool Owns(string assetPath)
+        {
+            return assetPath != null && assetPath.StartsWith(SessionFolder + "/", StringComparison.Ordinal);
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            DeleteSessionFolder();
+        }
+
+        private void DeleteSessionFolder()
+        {
+            string markerPath = Path.Combine(ToFullPath(SessionFolder), OwnerMarkerFileName);
+            bool isOwned = File.Exists(markerPath) && File.ReadAllText(markerPath) == SessionId;
+            if (!isOwned)
+            {
+                Debug.LogWarning($"[{nameof(TemporaryTextureWorkspace)}] 所有マーカーを確認できないため削除しません: {SessionFolder}");
+                return;
+            }
+
+            AssetDatabase.DeleteAsset(SessionFolder);
+
+            string rootFullPath = ToFullPath(TextureTargetScope.ToolTemporaryRoot);
+            bool isRootEmpty = Directory.Exists(rootFullPath) && Directory.GetFileSystemEntries(rootFullPath).Length == 0;
+            if (isRootEmpty)
+            {
+                AssetDatabase.DeleteAsset(TextureTargetScope.ToolTemporaryRoot);
+            }
+        }
+
+        private void ThrowIfDisposed()
+        {
+            if (_isDisposed)
+            {
+                throw new ObjectDisposedException(nameof(TemporaryTextureWorkspace));
+            }
+        }
+
+        private static string ToFullPath(string assetPath)
+        {
+            string projectRoot = Directory.GetParent(Application.dataPath).FullName;
+            return Path.Combine(projectRoot, assetPath.Replace('/', Path.DirectorySeparatorChar));
+        }
+    }
+}
