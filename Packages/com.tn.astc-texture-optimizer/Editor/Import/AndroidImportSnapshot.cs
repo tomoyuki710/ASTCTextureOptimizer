@@ -66,6 +66,8 @@ namespace AstcTextureOptimizer.Editor
 
         public bool IsMipmapEnabled => _textureSettings.mipmapEnabled;
 
+        public TextureImporterShape TextureShape => _textureSettings.textureShape;
+
         private TextureImporterPlatformSettings EffectivePlatformSettings => HasAndroidOverride ? _androidPlatformSettings : _defaultPlatformSettings;
 
         public static AndroidImportSnapshot Capture(string guid)

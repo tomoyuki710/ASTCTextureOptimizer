@@ -99,7 +99,64 @@ namespace AstcOptimizerDev
                     Name = "Normal_256", Width = 256, Height = 256, Pixel = NormalPixel,
                     Configure = importer => importer.textureType = TextureImporterType.NormalMap,
                 },
+
+                // 比較ビューのピクセル精度確認用（仕様第9.2節(5)）。
+                new TextureSpec { Name = "PixelGrid_2048", Width = 2048, Height = 2048, Pixel = PixelGridPixel },
+                new TextureSpec
+                {
+                    Name = "PixelGrid_4096", Width = 4096, Height = 4096, Pixel = PixelGridPixel,
+                    Configure = importer => importer.maxTextureSize = 4096,
+                },
+                new TextureSpec
+                {
+                    Name = "PixelGrid_NPOT_300x200_NoMip", Width = 300, Height = 200, Pixel = PixelGridPixel,
+                    Configure = importer =>
+                    {
+                        importer.npotScale = TextureImporterNPOTScale.None;
+                        importer.mipmapEnabled = false;
+                    },
+                },
             };
+        }
+
+        /// <summary>
+        /// 1px チェッカー + 64px ごとの青い格子線 + 中央の単一ピクセル線（縦: 赤、横: 緑）+ 隅の向きマーカー
+        /// （左下: 赤、右上: 緑、左上: 青。Unity の座標は下から上）。
+        /// </summary>
+        private static Color32 PixelGridPixel(int x, int y, int width, int height)
+        {
+            const int marker = 16;
+            if (x < marker && y < marker)
+            {
+                return new Color32(255, 0, 0, 255);
+            }
+
+            if (x >= width - marker && y >= height - marker)
+            {
+                return new Color32(0, 255, 0, 255);
+            }
+
+            if (x < marker && y >= height - marker)
+            {
+                return new Color32(0, 0, 255, 255);
+            }
+
+            if (x == width / 2)
+            {
+                return new Color32(255, 0, 0, 255);
+            }
+
+            if (y == height / 2)
+            {
+                return new Color32(0, 255, 0, 255);
+            }
+
+            if (x % 64 == 0 || y % 64 == 0)
+            {
+                return new Color32(0, 0, 255, 255);
+            }
+
+            return ((x + y) & 1) == 0 ? new Color32(255, 255, 255, 255) : new Color32(0, 0, 0, 255);
         }
 
         private static void ConfigureAndroidOverride(TextureImporter importer)

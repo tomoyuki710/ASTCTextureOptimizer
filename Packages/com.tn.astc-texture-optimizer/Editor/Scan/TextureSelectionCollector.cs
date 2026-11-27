@@ -1,0 +1,78 @@
+using System;
+using System.Collections.Generic;
+using System.Linq;
+using UnityEditor;
+using UnityEngine;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>選択から集めた解析対象。</summary>
+    public sealed class CollectedTargets
+    {
+        public List<string> Guids = new List<string>();
+
+        /// <summary>範囲外・Texture2D 以外などで除外した選択項目（パスと理由）。</summary>
+        public List<string> Excluded = new List<string>();
+    }
+
+    /// <summary>
+    /// Project ウィンドウの選択（ファイル/フォルダ）を解析対象に正規化する（仕様第2.1節）。
+    /// 範囲外（Packages/ 等）の選択は無視し、Packages 等のみを選択した場合は 0 件とする（Assets 全体へは切り替えない）。
+    /// 範囲外の素材はロード・ハッシュ計算しない（AssetDatabase のパス確認のみ）。
+    /// </summary>
+    public static class TextureSelectionCollector
+    {
+        public static CollectedTargets FromSelection(IEnumerable<string> selectedGuids)
+        {
+            CollectedTargets result = new CollectedTargets();
+            HashSet<string> seen = new HashSet<string>();
+            foreach (string guid in selectedGuids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                if (AssetDatabase.IsValidFolder(path))
+                {
+                    CollectFolder(path, result, seen);
+                    continue;
+                }
+
+                ScopeCheckResult scope = TextureTargetScope.ResolveGuid(guid);
+                if (!scope.IsInScope)
+                {
+                    result.Excluded.Add($"{path}: {scope.Describe()}");
+                    continue;
+                }
+
+                if (AssetDatabase.GetMainAssetTypeAtPath(scope.Path) != typeof(Texture2D))
+                {
+                    result.Excluded.Add($"{path}: Texture2D ではない");
+                    continue;
+                }
+
+                if (seen.Add(guid))
+                {
+                    result.Guids.Add(guid);
+                }
+            }
+
+            result.Guids = result.Guids.OrderBy(AssetDatabase.GUIDToAssetPath, StringComparer.Ordinal).ToList();
+            return result;
+        }
+
+        private static void CollectFolder(string folder, CollectedTargets result, HashSet<string> seen)
+        {
+            if (!TextureTargetScope.IsValidSearchFolder(folder))
+            {
+                result.Excluded.Add($"{folder}: Assets/ 外のフォルダは対象外");
+                return;
+            }
+
+            foreach (string guid in TextureTargetScope.FindTextureGuids(new[] { folder }))
+            {
+                if (seen.Add(guid))
+                {
+                    result.Guids.Add(guid);
+                }
+            }
+        }
+    }
+}

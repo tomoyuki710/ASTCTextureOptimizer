@@ -64,8 +64,16 @@ namespace AstcTextureOptimizer.Editor
             int height = AstcMemoryEstimator.GetMipHeight(texture.height, mipLevel);
             bool isSrgb = GraphicsFormatUtility.IsSRGBFormat(texture.graphicsFormat);
             byte[] raw = texture.GetPixelData<byte>(mipLevel).ToArray();
+            return DecodeRawMip(raw, width, height, texture.format, isSrgb);
+        }
 
-            Texture2D temporary = new Texture2D(width, height, texture.format, false, !isSrgb);
+        /// <summary>
+        /// 経路 A の本体: 1 mip 分の生バイト（圧縮形式のまま）を復号する。
+        /// インポート結果の生バイトを保持しておけば、再インポート後でも任意の mip を復号できる。
+        /// </summary>
+        public static DecodedMip DecodeRawMip(byte[] raw, int width, int height, TextureFormat format, bool isSrgb)
+        {
+            Texture2D temporary = new Texture2D(width, height, format, false, !isSrgb);
             try
             {
                 temporary.filterMode = FilterMode.Point;

@@ -1,0 +1,85 @@
+using System.Collections.Generic;
+
+namespace AstcTextureOptimizer.Editor
+{
+    public enum OptimizationStatus
+    {
+        /// <summary>現行より小さく、画質基準を満たす候補がある。</summary>
+        Recommend,
+
+        /// <summary>現行設定を維持（合格候補なし、または現行が基準未満）。</summary>
+        KeepCurrent,
+
+        /// <summary>要確認（判定不能、cutoff 不明など）。自動適用しない。</summary>
+        ReviewRequired,
+
+        /// <summary>評価対象外（理由を表示）。</summary>
+        NotApplicable,
+
+        /// <summary>Compare モード: 全候補を評価して比較のみ行った（推奨・設定変更はしない）。</summary>
+        Compared,
+
+        /// <summary>キャンセルされた（成功として扱わない）。</summary>
+        Cancelled,
+
+        /// <summary>処理エラー。</summary>
+        Failed,
+    }
+
+    public enum CandidateOutcome
+    {
+        Passed,
+        Rejected,
+        Undeterminable,
+        Failed,
+        NotEvaluated,
+    }
+
+    /// <summary>候補 1 つの判定記録。未評価を合格扱いしないよう状態を区別する。</summary>
+    public sealed class CandidateRecord
+    {
+        public CompressionCandidate Candidate;
+        public long PayloadBytes;
+        public CandidateOutcome Outcome;
+        public List<string> Reasons = new List<string>();
+        public CandidateMetrics Metrics;
+    }
+
+    /// <summary>1 テクスチャの解析結果（仕様第10.2節の Recommendation に相当）。</summary>
+    public sealed class OptimizationResult
+    {
+        public string Guid;
+        public string AssetPath;
+        public TextureUsage Usage;
+        public OptimizationStatus Status;
+        public string Reason;
+        public List<string> Warnings = new List<string>();
+
+        public int Width;
+        public int Height;
+        public int MipCount;
+
+        public string CurrentFormat;
+        public int CurrentQuality;
+        public long CurrentBytes;
+        public CandidateMetrics BaselineMetrics;
+
+        /// <summary>Status が Recommend のときの推奨候補。</summary>
+        public CompressionCandidate? Recommended;
+
+        /// <summary>要確認時の参考推奨（自動適用不可）。例: アルファの cutoff 不明。</summary>
+        public CompressionCandidate? ReferenceRecommendation;
+
+        public long RecommendedBytes;
+
+        public List<CandidateRecord> Candidates = new List<CandidateRecord>();
+
+        /// <summary>解析の所要時間（秒）と、候補のインポート回数（実行統計。共有データには含めない）。</summary>
+        public double ElapsedSeconds;
+        public int CandidateImportCount;
+
+        public long SavedBytes => Status == OptimizationStatus.Recommend ? CurrentBytes - RecommendedBytes : 0;
+
+        public double SavedPercent => CurrentBytes > 0 ? SavedBytes * 100.0 / CurrentBytes : 0;
+    }
+}

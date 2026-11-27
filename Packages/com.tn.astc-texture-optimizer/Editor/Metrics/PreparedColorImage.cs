@@ -1,0 +1,143 @@
+using System;
+using System.Threading.Tasks;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>
+    /// 色指標の計算用に前処理した 1 mip（CIELAB、輝度 Y'、sRGB エンコード値）。
+    /// 参照は候補ごとに再計算しないよう一度だけ作成して使い回す。
+    /// </summary>
+    public sealed class PreparedColorImage
+    {
+        private float[] _gradient;
+
+        private PreparedColorImage(int width, int height)
+        {
+            Width = width;
+            Height = height;
+            int count = width * height;
+            Lightness = new float[count];
+            A = new float[count];
+            B = new float[count];
+            Luma = new float[count];
+            Red = new float[count];
+            Green = new float[count];
+            Blue = new float[count];
+        }
+
+        public int Width { get; }
+
+        public int Height { get; }
+
+        public float[] Lightness { get; }
+
+        public float[] A { get; }
+
+        public float[] B { get; }
+
+        /// <summary>sRGB エンコード値の輝度 Y'（0..1）。SSIM に使う。</summary>
+        public float[] Luma { get; }
+
+        /// <summary>sRGB エンコード値（0..1）。PSNR に使う。</summary>
+        public float[] Red { get; }
+
+        public float[] Green { get; }
+
+        public float[] Blue { get; }
+
+        /// <summary>不透明として扱う（アルファは無視）。</summary>
+        public static PreparedColorImage FromOpaque(DecodedMip mip)
+        {
+            PreparedColorImage image = new PreparedColorImage(mip.Width, mip.Height);
+            byte[] rgba = mip.Rgba32;
+            Parallel.For(0, mip.Height, row =>
+            {
+                for (int column = 0; column < mip.Width; column++)
+                {
+                    int index = (row * mip.Width) + column;
+                    int offset = index * 4;
+                    image.Store(
+                        index,
+                        rgba[offset] / 255.0,
+                        rgba[offset + 1] / 255.0,
+                        rgba[offset + 2] / 255.0,
+                        ColorSpaceConversion.SrgbByteToLinear(rgba[offset]),
+                        ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 1]),
+                        ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 2]));
+                }
+            });
+
+            return image;
+        }
+
+        /// <summary>
+        /// 単色背景にアルファ合成した結果（線形空間でブレンド: c * a + bg * (1 - a)）。
+        /// 透明部分の RGB は合成結果に寄与しないため、それだけで差が出ることはない。
+        /// </summary>
+        public static PreparedColorImage FromComposite(DecodedMip mip, byte backgroundSrgb)
+        {
+            PreparedColorImage image = new PreparedColorImage(mip.Width, mip.Height);
+            byte[] rgba = mip.Rgba32;
+            double background = ColorSpaceConversion.SrgbByteToLinear(backgroundSrgb);
+            Parallel.For(0, mip.Height, row =>
+            {
+                for (int column = 0; column < mip.Width; column++)
+                {
+                    int index = (row * mip.Width) + column;
+                    int offset = index * 4;
+                    double alpha = rgba[offset + 3] / 255.0;
+                    double inverse = 1.0 - alpha;
+                    double red = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset]) * alpha) + (background * inverse);
+                    double green = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 1]) * alpha) + (background * inverse);
+                    double blue = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 2]) * alpha) + (background * inverse);
+                    image.Store(
+                        index,
+                        ColorSpaceConversion.LinearToSrgb(red),
+                        ColorSpaceConversion.LinearToSrgb(green),
+                        ColorSpaceConversion.LinearToSrgb(blue),
+                        red,
+                        green,
+                        blue);
+                }
+            });
+
+            return image;
+        }
+
+        /// <summary>輝度の勾配 |dx| + |dy|（前進差分、端は 0）。高エッジタイルの検出に使う。</summary>
+        public float[] GetGradient()
+        {
+            if (_gradient != null)
+            {
+                return _gradient;
+            }
+
+            float[] gradient = new float[Width * Height];
+            for (int row = 0; row < Height; row++)
+            {
+                for (int column = 0; column < Width; column++)
+                {
+                    int index = (row * Width) + column;
+                    float dx = column + 1 < Width ? Math.Abs(Luma[index + 1] - Luma[index]) : 0f;
+                    float dy = row + 1 < Height ? Math.Abs(Luma[index + Width] - Luma[index]) : 0f;
+                    gradient[index] = dx + dy;
+                }
+            }
+
+            _gradient = gradient;
+            return _gradient;
+        }
+
+        private void Store(int index, double encodedRed, double encodedGreen, double encodedBlue, double linearRed, double linearGreen, double linearBlue)
+        {
+            ColorSpaceConversion.LinearRgbToLab(linearRed, linearGreen, linearBlue, out double lightness, out double a, out double b);
+            Lightness[index] = (float)lightness;
+            A[index] = (float)a;
+            B[index] = (float)b;
+            Red[index] = (float)encodedRed;
+            Green[index] = (float)encodedGreen;
+            Blue[index] = (float)encodedBlue;
+            Luma[index] = (float)ColorSpaceConversion.SrgbLuma(encodedRed, encodedGreen, encodedBlue);
+        }
+    }
+}

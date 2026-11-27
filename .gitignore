@@ -146,3 +146,7 @@ crashlytics-build.properties
 /.uloop/
 /tasks/
 /docs/
+
+# 検証用の CC0 実画像（取得元は Assets/AstcOptimizerDev/RealTextures/SOURCES.md。画像はローカルのみ）
+/[Aa]ssets/AstcOptimizerDev/RealTextures/*.png
+/[Aa]ssets/AstcOptimizerDev/RealTextures/*.png.meta
