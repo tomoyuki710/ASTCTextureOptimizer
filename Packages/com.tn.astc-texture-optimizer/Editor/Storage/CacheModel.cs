@@ -30,7 +30,18 @@ namespace AstcTextureOptimizer.Editor
         public int width;
         public int height;
         public int mipCount;
+        public bool isSrgb;
         public string usage;
+
+        /// <summary>
+        /// 現行の Android format / quality 設定の署名（入力指紋からは除外している部分）。
+        /// これが一致するときだけ現行の結果（current* と baseline）を再利用する（仕様第10.3節）。
+        /// </summary>
+        public string currentSignature;
+
+        /// <summary>現行の指標。JsonUtility は null を書けないため hasBaseline で有無を表す。</summary>
+        public bool hasBaseline;
+        public CacheCandidate baseline = new CacheCandidate();
 
         public List<CacheCandidate> candidates = new List<CacheCandidate>();
     }

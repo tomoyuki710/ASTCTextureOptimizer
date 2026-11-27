@@ -1,0 +1,208 @@
+using System;
+using System.Collections.Generic;
+using System.Threading;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>
+    /// 解析 1 回分のインポート作業（一時評価アセットの作業領域、現行・参照・候補のインポートと復号、指標計算）。
+    /// 作業領域は最初に必要になったときに作るので、キャッシュで足りる場合は何もインポートしない。
+    /// Unity API を使うためメインスレッドで使うこと。
+    /// </summary>
+    internal sealed class AnalysisImportSession : IDisposable
+    {
+        private readonly AndroidImportSnapshot _snapshot;
+        private readonly AnalysisCounters _counters;
+
+        private TemporaryTextureWorkspace _workspace;
+        private UnityImporterBackend _backend;
+        private bool _isDisposed;
+
+        public AnalysisImportSession(AndroidImportSnapshot snapshot, AnalysisCounters counters)
+        {
+            _snapshot = snapshot;
+            _counters = counters;
+        }
+
+        /// <summary>準備済みの非圧縮参照（<see cref="TryPrepareReference"/> の成功後）。</summary>
+        public PreparedReference Reference { get; private set; }
+
+        public int ReferenceWidth { get; private set; }
+
+        public int ReferenceHeight { get; private set; }
+
+        public int ReferenceMipCount { get; private set; }
+
+        public bool IsReferenceSrgb { get; private set; }
+
+        public bool HasReference => Reference != null;
+
+        public ImportedTexture ImportCurrent()
+        {
+            _counters.ImportCount++;
+            return GetBackend().ImportCurrent();
+        }
+
+        public List<DecodedMip> DecodeAllMips(ImportedTexture imported)
+        {
+            List<DecodedMip> mips = new List<DecodedMip>();
+            for (int mip = 0; mip < imported.MipCount; mip++)
+            {
+                mips.Add(TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip));
+            }
+
+            _counters.DecodedMipCount += mips.Count;
+            return mips;
+        }
+
+        /// <summary>
+        /// 非圧縮参照（Android を RGBA32 に明示、その他の設定は保持）をインポートし、期待する寸法・mip・色空間と
+        /// 一致すれば用途を判定して保持する。一致しなければ false。
+        /// </summary>
+        public bool TryPrepareReference(int width, int height, int mipCount, bool isSrgb, MetricsParameters parameters)
+        {
+            _counters.ImportCount++;
+            ImportedTexture reference = GetBackend().ImportReference();
+            bool isLayoutSame = reference.Width == width && reference.Height == height && reference.MipCount == mipCount;
+            if (!isLayoutSame || reference.IsSrgb != isSrgb)
+            {
+                return false;
+            }
+
+            List<DecodedMip> referenceMips = new List<DecodedMip>();
+            for (int mip = 0; mip < reference.MipCount; mip++)
+            {
+                referenceMips.Add(TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip));
+            }
+
+            _counters.DecodedMipCount += referenceMips.Count;
+            TextureUsage usage = TextureUsageClassifier.ClassifyAlpha(referenceMips);
+            Reference = new PreparedReference(usage, referenceMips, parameters);
+            ReferenceWidth = reference.Width;
+            ReferenceHeight = reference.Height;
+            ReferenceMipCount = reference.MipCount;
+            IsReferenceSrgb = reference.IsSrgb;
+            return true;
+        }
+
+        public CandidateMetrics EvaluateMetrics(List<DecodedMip> mips, CompressionCandidate candidate, long payloadBytes, IReadOnlyList<double> cutoffs)
+        {
+            ThrowIfNoReference();
+            _counters.MetricsEvaluationCount++;
+            return MipMetricsAggregator.Evaluate(Reference, mips, candidate, payloadBytes, cutoffs);
+        }
+
+        /// <summary>実インポート + 復号 + 指標の候補評価器を作る（参照を準備済みであること）。</summary>
+        public ICandidateEvaluator CreateCandidateEvaluator(IReadOnlyList<double> cutoffs, string assetPath, int candidateLimit, Action<AnalysisProgressInfo> progress)
+        {
+            ThrowIfNoReference();
+            return new ImporterCandidateEvaluator(this, cutoffs)
+            {
+                AssetPath = assetPath,
+                CandidateLimit = candidateLimit,
+                Progress = progress,
+            };
+        }
+
+        public void Dispose()
+        {
+            if (_isDisposed)
+            {
+                return;
+            }
+
+            _isDisposed = true;
+            _workspace?.Dispose();
+        }
+
+        private UnityImporterBackend GetBackend()
+        {
+            if (_isDisposed)
+            {
+                throw new ObjectDisposedException(nameof(AnalysisImportSession));
+            }
+
+            if (_backend == null)
+            {
+                _workspace = TemporaryTextureWorkspace.Create();
+                _backend = new UnityImporterBackend(_workspace, _snapshot);
+            }
+
+            return _backend;
+        }
+
+        private void ThrowIfNoReference()
+        {
+            if (Reference == null)
+            {
+                throw new InvalidOperationException("非圧縮参照が準備されていない。");
+            }
+        }
+
+        private ImportedTexture ImportCandidate(CompressionCandidate candidate)
+        {
+            _counters.ImportCount++;
+            _counters.CandidateImportCount++;
+            return GetBackend().ImportCandidate(candidate);
+        }
+
+        /// <summary>
+        /// 実インポート + 復号 + 指標の評価器。候補は毎回ソースファイルから再インポートし、1 つずつ評価して破棄する。
+        /// </summary>
+        private sealed class ImporterCandidateEvaluator : ICandidateEvaluator
+        {
+            private readonly AnalysisImportSession _session;
+            private readonly IReadOnlyList<double> _cutoffs;
+            private int _evaluatedCount;
+
+            public ImporterCandidateEvaluator(AnalysisImportSession session, IReadOnlyList<double> cutoffs)
+            {
+                _session = session;
+                _cutoffs = cutoffs;
+            }
+
+            public Action<AnalysisProgressInfo> Progress { get; set; }
+
+            public string AssetPath { get; set; }
+
+            public int CandidateLimit { get; set; }
+
+            public CandidateMetrics Evaluate(CompressionCandidate candidate, long payloadBytes, CancellationToken cancellationToken)
+            {
+                _evaluatedCount++;
+                Progress?.Invoke(new AnalysisProgressInfo
+                {
+                    AssetPath = AssetPath,
+                    Stage = "候補の圧縮・復号・画質評価",
+                    Candidate = candidate.Name,
+                    CandidateIndex = _evaluatedCount,
+                    CandidateLimit = CandidateLimit,
+                });
+                ImportedTexture imported = _session.ImportCandidate(candidate);
+                if (imported.Format != candidate.Format.TextureFormat)
+                {
+                    return Fail(candidate, payloadBytes, $"インポート後の形式が要求と異なる（{imported.Format}）");
+                }
+
+                bool isLayoutSame = imported.Width == _session.ReferenceWidth && imported.Height == _session.ReferenceHeight && imported.MipCount == _session.ReferenceMipCount;
+                if (!isLayoutSame || imported.IsSrgb != _session.IsReferenceSrgb)
+                {
+                    return Fail(candidate, payloadBytes, "寸法・mip・色空間が参照と一致しない");
+                }
+
+                if (imported.TotalBytes != payloadBytes)
+                {
+                    return Fail(candidate, payloadBytes, $"実ペイロード {imported.TotalBytes} が計算値 {payloadBytes} と異なる");
+                }
+
+                List<DecodedMip> mips = _session.DecodeAllMips(imported);
+                return _session.EvaluateMetrics(mips, candidate, payloadBytes, _cutoffs);
+            }
+
+            private CandidateMetrics Fail(CompressionCandidate candidate, long payloadBytes, string reason)
+            {
+                return CandidateMetrics.CreateFailed(candidate, payloadBytes, _session.Reference.Usage, reason);
+            }
+        }
+    }
+}

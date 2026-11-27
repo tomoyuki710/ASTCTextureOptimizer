@@ -123,6 +123,7 @@ namespace AstcTextureOptimizer.Editor
             bool isFound = false;
             bool hasSmallerGroup = false;
             bool hasUndeterminable = false;
+            bool hasMissing = false;
             foreach (IGrouping<long, CompressionCandidate> group in groups)
             {
                 long bytes = group.Key;
@@ -165,6 +166,10 @@ namespace AstcTextureOptimizer.Editor
                     {
                         hasUndeterminable = true;
                     }
+                    else if (record.Outcome == CandidateOutcome.NotEvaluated)
+                    {
+                        hasMissing = true;
+                    }
                 }
 
                 if (passing.Count == 0)
@@ -189,10 +194,23 @@ namespace AstcTextureOptimizer.Editor
                 {
                     AddWarning(result, "より小さい容量に判定不能の候補がある（要確認）");
                 }
+
+                if (hasMissing)
+                {
+                    AddWarning(result, "より小さい容量に未評価の候補がある（Analyze で評価すると推奨が小さくなる可能性がある）");
+                }
             }
 
             if (isFound)
             {
+                return;
+            }
+
+            if (hasMissing)
+            {
+                // 未評価の候補が合格する可能性があるため、現行維持とは判断しない。
+                result.Status = OptimizationStatus.NotAnalyzed;
+                result.Reason = "合格候補がなく、測定値の無い（未評価の）候補がある。Analyze で不足分を評価する必要がある";
                 return;
             }
 
@@ -307,6 +325,14 @@ namespace AstcTextureOptimizer.Editor
             if (metrics.Status == CandidateEvaluationStatus.Failed)
             {
                 record.Outcome = CandidateOutcome.Failed;
+                record.Reasons.Add(metrics.FailureReason);
+                return record;
+            }
+
+            if (metrics.Status == CandidateEvaluationStatus.Missing)
+            {
+                // 再判定で測定値が無い候補。未評価として記録し、合格扱いしない。
+                record.Outcome = CandidateOutcome.NotEvaluated;
                 record.Reasons.Add(metrics.FailureReason);
                 return record;
             }

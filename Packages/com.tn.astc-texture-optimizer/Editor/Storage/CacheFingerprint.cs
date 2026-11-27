@@ -56,6 +56,27 @@ namespace AstcTextureOptimizer.Editor
             return Sha256(builder.ToString());
         }
 
+        /// <summary>
+        /// 現行の Android format / quality 設定の署名（入力指紋から除外した探索対象の部分だけ）。
+        /// 入力指紋が同じで、これだけが変わった場合は候補を再利用し、現行の結果だけを取り直す。
+        /// </summary>
+        public static string ComputeCurrentSignature(TextureImporter importer)
+        {
+            Dictionary<string, string> values = ImporterSettingsComparer.Collect(importer);
+            HashSet<string> targets = GetExcludedPaths(values);
+            targets.Remove("m_IsReadable");
+            StringBuilder builder = new StringBuilder();
+            foreach (string path in targets.OrderBy(key => key, System.StringComparer.Ordinal))
+            {
+                if (values.TryGetValue(path, out string value))
+                {
+                    builder.Append(path).Append('=').Append(value).Append('\n');
+                }
+            }
+
+            return Sha256(builder.ToString());
+        }
+
         public static string DescribeEnvironment(AndroidEnvironmentReport environment)
         {
             return $"unity={environment.UnityVersion};subtarget={environment.AndroidSubtarget};override={environment.OverrideTextureCompression};"

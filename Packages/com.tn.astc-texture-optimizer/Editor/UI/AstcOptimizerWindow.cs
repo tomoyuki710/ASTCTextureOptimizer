@@ -174,10 +174,11 @@ namespace AstcTextureOptimizer.Editor
             {
                 try
                 {
+                    LocalCacheStore cache = new LocalCacheStore();
                     for (int i = 0; i < targets.Guids.Count; i++)
                     {
                         int index = i;
-                        TextureAnalysisSettings settings = new TextureAnalysisSettings();
+                        TextureAnalysisSettings settings = new TextureAnalysisSettings { Cache = cache };
                         settings.Search.Mode = _mode;
                         settings.Search.CompareAll = _isCompare;
                         settings.Progress = info => ShowProgress(info, index, targets.Guids.Count, cancellation);

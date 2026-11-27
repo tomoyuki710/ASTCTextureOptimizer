@@ -24,6 +24,9 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>処理エラー。</summary>
         Failed,
+
+        /// <summary>未解析: 判定に必要な測定値が保存されていない（再判定時）。Analyze で不足分を評価する必要がある。</summary>
+        NotAnalyzed,
     }
 
     public enum CandidateOutcome
@@ -77,6 +80,9 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>解析の所要時間（秒）と、候補のインポート回数（実行統計。共有データには含めない）。</summary>
         public double ElapsedSeconds;
         public int CandidateImportCount;
+
+        /// <summary>インポート・復号・指標計算・キャッシュ使用の回数。</summary>
+        public AnalysisCounters Counters = new AnalysisCounters();
 
         public long SavedBytes => Status == OptimizationStatus.Recommend ? CurrentBytes - RecommendedBytes : 0;
 

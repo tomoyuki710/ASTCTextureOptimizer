@@ -90,6 +90,9 @@ namespace AstcTextureOptimizer.Editor
     {
         Evaluated,
         Failed,
+
+        /// <summary>保存済みの測定値が無い（再判定で使用）。未評価として扱い、合格にしない。</summary>
+        Missing,
     }
 
     /// <summary>候補 1 つの全 mip の測定値（仕様第10.2節の CandidateMetrics に相当）。</summary>
@@ -116,6 +119,19 @@ namespace AstcTextureOptimizer.Editor
                 Candidate = candidate,
                 PayloadBytes = payloadBytes,
                 Status = CandidateEvaluationStatus.Failed,
+                FailureReason = reason,
+                Usage = usage,
+            };
+        }
+
+        /// <summary>保存済みの測定値が無い候補（再判定で使用）。理由は FailureReason に入れる。</summary>
+        public static CandidateMetrics CreateMissing(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, string reason)
+        {
+            return new CandidateMetrics
+            {
+                Candidate = candidate,
+                PayloadBytes = payloadBytes,
+                Status = CandidateEvaluationStatus.Missing,
                 FailureReason = reason,
                 Usage = usage,
             };
