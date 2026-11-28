@@ -9,6 +9,23 @@ namespace AstcOptimizerDev.Tests
         private const float PaneWidth = 400f;
         private const float PaneHeight = 300f;
 
+        [Test]
+        public void ToggleAB_FromSideBySide_SwitchesToSinglePaneShowingB_ThenAlternates()
+        {
+            TextureComparisonViewportState state = new TextureComparisonViewportState();
+            Assert.AreEqual(PreviewLayout.SideBySide, state.Layout, "既定は左右に並べる表示");
+
+            state.ToggleAB();
+            Assert.AreEqual(PreviewLayout.Toggle, state.Layout, "左右表示では切り替えが見えないため 1 画面表示にする");
+            Assert.IsTrue(state.IsShowingB);
+
+            state.ToggleAB();
+            Assert.IsFalse(state.IsShowingB, "1 画面表示では A と B を入れ替える");
+            state.ToggleAB();
+            Assert.IsTrue(state.IsShowingB);
+            Assert.AreEqual(PreviewLayout.Toggle, state.Layout);
+        }
+
         [TestCase(1f)]
         [TestCase(1.25f)]
         [TestCase(1.5f)]

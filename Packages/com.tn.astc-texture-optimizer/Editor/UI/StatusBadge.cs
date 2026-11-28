@@ -75,6 +75,8 @@ namespace AstcTextureOptimizer.Editor
                     return "失敗";
                 case OptimizationStatus.NotAnalyzed:
                     return "未解析";
+                case OptimizationStatus.ImproveQuality:
+                    return "画質改善";
                 default:
                     return status.ToString();
             }
@@ -92,8 +94,10 @@ namespace AstcTextureOptimizer.Editor
                     return new Color(0.75f, 0.5f, 0.05f);
                 case OptimizationStatus.Failed:
                     return new Color(0.7f, 0.18f, 0.18f);
+                case OptimizationStatus.ImproveQuality:
+                    return new Color(0.15f, 0.42f, 0.8f);
                 case OptimizationStatus.Compared:
-                    return new Color(0.2f, 0.4f, 0.7f);
+                    return new Color(0.42f, 0.3f, 0.62f);
                 default:
                     // 対象外・中断・未解析は控えめにする。
                     return new Color(0.24f, 0.24f, 0.24f);

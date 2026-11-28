@@ -202,7 +202,7 @@ namespace AstcTextureOptimizer.Editor
 
         private void OnToggleClicked()
         {
-            _state.IsShowingB = !_state.IsShowingB;
+            _state.ToggleAB();
         }
 
         private void OnWorstTileClicked()

@@ -115,6 +115,22 @@ namespace AstcTextureOptimizer.Editor
             Center = GetClampedCenter(textureWidth, textureHeight, paneWidth, paneHeight, zoom);
         }
 
+        /// <summary>
+        /// A/B の切り替え（ボタンと Space キー）。左右に並べた表示では切り替えても見た目が変わらないため、
+        /// 1 画面表示（Toggle）に切り替えて B を表示する。1 画面表示では A と B を入れ替える。
+        /// </summary>
+        public void ToggleAB()
+        {
+            if (Layout == PreviewLayout.SideBySide)
+            {
+                Layout = PreviewLayout.Toggle;
+                IsShowingB = true;
+                return;
+            }
+
+            IsShowingB = !IsShowingB;
+        }
+
         public void SetFit(int textureWidth, int textureHeight)
         {
             ZoomMode = PreviewZoomMode.Fit;

@@ -115,16 +115,98 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
-        public void BaselineBelowAbsoluteThreshold_KeepCurrentWithWarning()
+        public void BaselineBelowAbsoluteThreshold_NoFormatPasses_KeepCurrent()
         {
-            OptimizationResult result = CreateResult(AstcBlockFormat.Astc6x6);
-            result.BaselineMetrics = QualityPolicyTests.Color(QualityPolicyTests.Mip(0, Size, 1.5, 4.0));
-            MockEvaluator evaluator = new MockEvaluator();
+            OptimizationResult result = CreateBelowThresholdResult();
+            MockEvaluator evaluator = new MockEvaluator(); // 未登録の候補は不合格
             Run(evaluator, result);
+
             Assert.AreEqual(OptimizationStatus.KeepCurrent, result.Status);
+            StringAssert.Contains("どの形式でも基準を満たさない", result.Reason);
+            Assert.IsNull(result.Recommended);
             Assert.IsNotEmpty(result.Diagnostics, "基準を外れた指標は開発用の詳細に残す");
             Assert.IsEmpty(result.Warnings, "指標名の並んだ詳細は使う人には見せない（理由の文だけで伝える）");
-            Assert.IsEmpty(evaluator.Evaluated, "現行が基準未満なら候補を評価しない");
+            CollectionAssert.AreEqual(
+                new[] { Best(AstcBlockFormat.Astc6x6), Best(AstcBlockFormat.Astc5x5), Best(AstcBlockFormat.Astc4x4) },
+                evaluator.Evaluated,
+                "今と同じか大きい容量だけを、小さい順に評価する（小さい形式は評価しない）");
+        }
+
+        [Test]
+        public void BaselineBelowAbsoluteThreshold_SameSizePasses_ImproveQualityWithoutIncrease()
+        {
+            OptimizationResult result = CreateBelowThresholdResult();
+            MockEvaluator evaluator = new MockEvaluator().WithMean(AstcBlockFormat.Astc6x6, CompressorQuality.Best, 0.5);
+            Run(evaluator, result);
+
+            Assert.AreEqual(OptimizationStatus.ImproveQuality, result.Status, result.Reason);
+            Assert.AreEqual(Best(AstcBlockFormat.Astc6x6), result.Recommended);
+            Assert.AreEqual(0, result.IncreasedBytes, "同じ容量なら増加なし");
+            Assert.AreEqual(0, result.SavedBytes, "画質改善は削減に数えない");
+            StringAssert.Contains("容量は変わらない", result.Reason);
+            CollectionAssert.AreEqual(new[] { Best(AstcBlockFormat.Astc6x6) }, evaluator.Evaluated, "合格した容量で終える");
+        }
+
+        [Test]
+        public void BaselineBelowAbsoluteThreshold_LargerPasses_ProposesSmallestPassing()
+        {
+            OptimizationResult result = CreateBelowThresholdResult();
+            MockEvaluator evaluator = new MockEvaluator()
+                .WithMean(AstcBlockFormat.Astc5x5, CompressorQuality.Best, 0.8)
+                .WithMean(AstcBlockFormat.Astc4x4, CompressorQuality.Best, 0.2);
+            Run(evaluator, result);
+
+            Assert.AreEqual(OptimizationStatus.ImproveQuality, result.Status, result.Reason);
+            Assert.AreEqual(Best(AstcBlockFormat.Astc5x5), result.Recommended, "基準を満たす最小の容量（4x4 ではない）");
+            Assert.Greater(result.IncreasedBytes, 0);
+            Assert.AreEqual(result.RecommendedBytes - result.CurrentBytes, result.IncreasedBytes);
+            StringAssert.Contains("ASTC_5x5 にすると基準を満たす（容量 +", result.Reason);
+            Assert.AreEqual(CandidateOutcome.NotEvaluated, OutcomeOf(result, AstcBlockFormat.Astc4x4, CompressorQuality.Best));
+            Assert.AreEqual(CandidateOutcome.NotEvaluated, OutcomeOf(result, AstcBlockFormat.Astc8x8, CompressorQuality.Best), "小さい形式は評価しない");
+        }
+
+        [Test]
+        public void BaselineBelowAbsoluteThreshold_SkipsCurrentSetting()
+        {
+            // 今の設定が 6x6/Best そのもの: 同じ候補は評価せず、大きい容量から探す。
+            OptimizationResult result = CreateBelowThresholdResult();
+            result.CurrentFormat = AstcBlockFormat.Astc6x6.Name;
+            result.CurrentQuality = (int)CompressorQuality.Best;
+            MockEvaluator evaluator = new MockEvaluator().WithMean(AstcBlockFormat.Astc5x5, CompressorQuality.Best, 0.5);
+            Run(evaluator, result);
+
+            Assert.AreEqual(Best(AstcBlockFormat.Astc5x5), result.Recommended);
+            CollectionAssert.DoesNotContain(evaluator.Evaluated, Best(AstcBlockFormat.Astc6x6));
+        }
+
+        [Test]
+        public void BaselineBelowAbsoluteThreshold_MissingMeasurements_NotAnalyzed()
+        {
+            // 再判定（キャッシュだけ）で測定値が無い: 合格扱いせず、未解析にする。
+            OptimizationResult result = CreateBelowThresholdResult();
+            MockEvaluator evaluator = new MockEvaluator();
+            foreach (AstcBlockFormat format in new[] { AstcBlockFormat.Astc6x6, AstcBlockFormat.Astc5x5, AstcBlockFormat.Astc4x4 })
+            {
+                evaluator.With(format, CompressorQuality.Best, () => CandidateMetrics.CreateMissing(Best(format), 0, TextureUsage.Color, "測定値なし"));
+            }
+
+            Run(evaluator, result);
+
+            Assert.AreEqual(OptimizationStatus.NotAnalyzed, result.Status, result.Reason);
+            Assert.IsNull(result.Recommended);
+        }
+
+        private static OptimizationResult CreateBelowThresholdResult()
+        {
+            // 今の設定 6x6（平均 ΔE 1.5 > 絶対閾値 1.0）は基準外。
+            OptimizationResult result = CreateResult(AstcBlockFormat.Astc6x6);
+            result.BaselineMetrics = QualityPolicyTests.Color(QualityPolicyTests.Mip(0, Size, 1.5, 4.0));
+            return result;
+        }
+
+        private static CompressionCandidate Best(AstcBlockFormat format)
+        {
+            return new CompressionCandidate(format, CompressorQuality.Best);
         }
 
         [Test]

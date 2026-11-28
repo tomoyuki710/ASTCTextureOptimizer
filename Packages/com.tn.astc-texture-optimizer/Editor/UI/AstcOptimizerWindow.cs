@@ -21,6 +21,11 @@ namespace AstcTextureOptimizer.Editor
         private const float DefaultHeight = 600f;
         private const float MinimumWidth = 560f;
 
+        /// <summary>「画質の基準」の選択肢（表示順）と、その表示名。enum の値は変えずに日本語で見せる。</summary>
+        private static readonly QualityProfileKind[] ProfileKinds = { QualityProfileKind.Strict, QualityProfileKind.Standard, QualityProfileKind.Loose };
+
+        private static readonly string[] ProfileNames = { "厳しめ（画質優先）", "標準", "緩め（容量優先）" };
+
         private static readonly IReadOnlyList<OptimizationResult> NoResults = Array.Empty<OptimizationResult>();
 
         private AndroidEnvironmentReport _environment;
@@ -193,7 +198,9 @@ namespace AstcTextureOptimizer.Editor
         private void DrawSettings()
         {
             // 圧縮 Quality の選択と Compare（全候補の評価）は当面出さず、常に Best の候補で通常の解析をする。
-            _profile = (QualityProfileKind)EditorGUILayout.EnumPopup("Quality Profile", _profile);
+            int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
+            profileIndex = EditorGUILayout.Popup("画質の基準", profileIndex, ProfileNames);
+            _profile = ProfileKinds[profileIndex];
 
             using (new EditorGUI.DisabledScope(!CanAnalyze()))
             {
@@ -226,9 +233,12 @@ namespace AstcTextureOptimizer.Editor
             long savedBytes = Results.Sum(result => result.SavedBytes);
             int notApplicable = Results.Count(result => result.Status == OptimizationStatus.NotApplicable);
             int review = Results.Count(result => result.Status == OptimizationStatus.ReviewRequired);
+            int improve = Results.Count(result => result.Status == OptimizationStatus.ImproveQuality);
+            long increasedBytes = Results.Sum(result => result.IncreasedBytes);
             EditorGUILayout.LabelField(
-                $"解析 {Results.Count} 件 / 推奨 {recommended} / 要確認 {review} / 対象外 {notApplicable} / "
-                + $"テクスチャのメモリ削減（推定）:{savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB）",
+                $"解析 {Results.Count} 件 / 推奨 {recommended} / 画質改善 {improve} / 要確認 {review} / 対象外 {notApplicable} / "
+                + $"テクスチャのメモリ削減（推定）: {savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB） / "
+                + $"画質改善による容量の増加: +{increasedBytes / BytesPerMiB:0.###} MiB",
                 EditorStyles.miniLabel);
         }
 
@@ -268,9 +278,22 @@ namespace AstcTextureOptimizer.Editor
             string current = result.CurrentFormat ?? "-";
             string recommended = result.Recommended.HasValue ? result.Recommended.Value.Format.Name
                 : result.ReferenceRecommendation.HasValue ? $"（参考 {result.ReferenceRecommendation.Value.Format.Name}）" : "-";
-            string saved = result.Status == OptimizationStatus.Recommend ? $"{result.SavedPercent:0.#}%" : "-";
             string warnings = result.Warnings.Count > 0 ? $"（注意 {result.Warnings.Count} 件: マウスを乗せると表示）" : string.Empty;
-            return $"{name} | {result.Usage} | 現行 {current} | 推奨 {recommended} | 削減 {saved} | {result.Reason}{warnings}";
+            return $"{name} | {result.Usage} | 現行 {current} | 推奨 {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}";
+        }
+
+        /// <summary>容量の変化: 推奨は削減、画質改善は増加（同じ容量なら ±0%）。</summary>
+        private static string DescribeSizeChange(OptimizationResult result)
+        {
+            switch (result.Status)
+            {
+                case OptimizationStatus.Recommend:
+                    return $"削減 {result.SavedPercent:0.#}%";
+                case OptimizationStatus.ImproveQuality:
+                    return result.IncreasedBytes > 0 ? $"容量 +{result.IncreasedPercent:0.#}%" : "容量 ±0%";
+                default:
+                    return "削減 -";
+            }
         }
 
         private void OnRecheckClicked()

@@ -27,6 +27,12 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>未解析: 判定に必要な測定値が保存されていない（再判定時）。Analyze で不足分を評価する必要がある。</summary>
         NotAnalyzed,
+
+        /// <summary>
+        /// 画質改善: 今の設定が画質の基準を満たさず、同じか大きい容量の形式なら満たす（その最小を Recommended に入れる）。
+        /// 既存の値を変えないよう末尾に追加。
+        /// </summary>
+        ImproveQuality,
     }
 
     public enum CandidateOutcome
@@ -72,7 +78,7 @@ namespace AstcTextureOptimizer.Editor
         public long CurrentBytes;
         public CandidateMetrics BaselineMetrics;
 
-        /// <summary>Status が Recommend のときの推奨候補。</summary>
+        /// <summary>Status が Recommend（容量削減）または ImproveQuality（画質改善）のときの提案する形式。</summary>
         public CompressionCandidate? Recommended;
 
         /// <summary>要確認時の参考推奨（自動適用不可）。例: アルファの cutoff 不明。</summary>
@@ -92,5 +98,10 @@ namespace AstcTextureOptimizer.Editor
         public long SavedBytes => Status == OptimizationStatus.Recommend ? CurrentBytes - RecommendedBytes : 0;
 
         public double SavedPercent => CurrentBytes > 0 ? SavedBytes * 100.0 / CurrentBytes : 0;
+
+        /// <summary>画質改善で増える容量（ImproveQuality のときだけ。同じ容量の形式なら 0）。</summary>
+        public long IncreasedBytes => Status == OptimizationStatus.ImproveQuality ? RecommendedBytes - CurrentBytes : 0;
+
+        public double IncreasedPercent => CurrentBytes > 0 ? IncreasedBytes * 100.0 / CurrentBytes : 0;
     }
 }

@@ -129,10 +129,13 @@ namespace AstcTextureOptimizer.Editor
 
             if (baselineVerdict.Outcome == PolicyOutcome.Fail)
             {
-                // 仕様第6.1節: 現行が絶対閾値に達していない場合は警告し、現行設定を維持する。
-                result.Status = OptimizationStatus.KeepCurrent;
-                result.Reason = "今の設定でも元画像との差が基準を超えているため、変更を提案しない（これより小さい形式では画質がさらに下がる）";
+                // 仕様第6.1節では現行設定を維持する。ユーザー要望（2026-11-28）により、基準を満たす形式（同じか大きい容量）を探して示す。
                 result.Diagnostics.AddRange(baselineVerdict.Reasons);
+                foreach (CandidateRecord record in ImproveQualitySteps(result, evaluator, policy, profile, settings, cancellationToken))
+                {
+                    yield return record;
+                }
+
                 yield break;
             }
 
@@ -248,6 +251,128 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
+        /// 画質改善: 今の設定が絶対基準を満たさないとき、今と同じか大きい容量の形式を容量の小さい順に評価し、
+        /// 絶対基準を最初に満たした容量の形式を提案する（ImproveQuality）。今の設定は基準外なので、今と比べた悪化の条件は使わない。
+        /// 今より小さい形式と、今の設定そのもの（同じ形式・同じ圧縮品質）は評価しない。
+        /// </summary>
+        private static IEnumerable<CandidateRecord> ImproveQualitySteps(
+            OptimizationResult result,
+            ICandidateEvaluator evaluator,
+            IQualityPolicy policy,
+            QualityProfile profile,
+            SearchSettings settings,
+            CancellationToken cancellationToken)
+        {
+            TextureUsage usage = result.BaselineMetrics.Usage;
+            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
+                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format))
+                .OrderBy(group => group.Key)
+                .ToList();
+
+            bool isFound = false;
+            bool hasUndeterminable = false;
+            bool hasMissing = false;
+            foreach (IGrouping<long, CompressionCandidate> group in groups)
+            {
+                long bytes = group.Key;
+                if (bytes < result.CurrentBytes)
+                {
+                    AddNotEvaluated(result, group, bytes, "今の設定が基準外のため、今より小さい形式は評価しない");
+                    continue;
+                }
+
+                if (isFound)
+                {
+                    AddNotEvaluated(result, group, bytes, "より小さい容量で基準を満たす形式あり");
+                    continue;
+                }
+
+                List<CandidateRecord> passing = new List<CandidateRecord>();
+                foreach (CompressionCandidate candidate in OrderWithinGroup(group, settings))
+                {
+                    if (IsCurrentSetting(result, candidate))
+                    {
+                        AddNotEvaluated(result, new[] { candidate }, bytes, "今の設定と同じ");
+                        continue;
+                    }
+
+                    if (cancellationToken.IsCancellationRequested)
+                    {
+                        MarkCancelled(result, groups, candidate);
+                        yield break;
+                    }
+
+                    CandidateRecord record = EvaluateCandidate(evaluator, metrics => policy.CheckBaseline(metrics, profile), usage, candidate, bytes, cancellationToken);
+                    result.Candidates.Add(record);
+                    yield return record;
+                    if (record.Outcome == CandidateOutcome.Passed)
+                    {
+                        passing.Add(record);
+                    }
+                    else if (record.Outcome == CandidateOutcome.Undeterminable)
+                    {
+                        hasUndeterminable = true;
+                    }
+                    else if (record.Outcome == CandidateOutcome.NotEvaluated)
+                    {
+                        hasMissing = true;
+                    }
+                }
+
+                if (passing.Count > 0)
+                {
+                    CandidateRecord selected = SelectHighestQuality(passing, policy);
+                    isFound = true;
+                    result.Status = OptimizationStatus.ImproveQuality;
+                    result.Recommended = selected.Candidate;
+                    result.RecommendedBytes = selected.PayloadBytes;
+                    result.Reason = DescribeImprovement(result, selected);
+                }
+            }
+
+            if (isFound)
+            {
+                yield break;
+            }
+
+            if (hasMissing)
+            {
+                result.Status = OptimizationStatus.NotAnalyzed;
+                result.Reason = "今の設定では元画像との差が基準を超えている。基準を満たす形式を探すための測定値が無いため、解析し直す必要がある";
+                yield break;
+            }
+
+            if (hasUndeterminable)
+            {
+                result.Status = OptimizationStatus.ReviewRequired;
+                result.Reason = "今の設定では元画像との差が基準を超えている。自動では判定できない形式がある";
+                yield break;
+            }
+
+            result.Status = OptimizationStatus.KeepCurrent;
+            result.Reason = "今の設定では元画像との差が基準を超えており、どの形式でも基準を満たさないため、今の設定を維持";
+        }
+
+        private static bool IsCurrentSetting(OptimizationResult result, CompressionCandidate candidate)
+        {
+            return candidate.Format.Name == result.CurrentFormat && (int)candidate.Quality == result.CurrentQuality;
+        }
+
+        private static string DescribeImprovement(OptimizationResult result, CandidateRecord selected)
+        {
+            const string prefix = "今の設定では元画像との差が基準を超えている。";
+            string format = selected.Candidate.Format.Name;
+            if (selected.PayloadBytes <= result.CurrentBytes)
+            {
+                // ASTC はブロックサイズごとに容量が異なるので、同じ容量 = 同じ形式（圧縮の品質だけが違う）。
+                return $"{prefix}同じ形式（{format}）のまま、圧縮を画質優先にすると基準を満たす（容量は変わらない）";
+            }
+
+            double percent = result.CurrentBytes > 0 ? (selected.PayloadBytes - result.CurrentBytes) * 100.0 / result.CurrentBytes : 0;
+            return $"{prefix}{format} にすると基準を満たす（容量 +{percent:0.#}%）";
+        }
+
+        /// <summary>
         /// Compare: 全候補を容量の昇順に評価して記録する。推奨はせず、現行より小さい合格候補のうち最小容量・最高品質のものを
         /// 参考として ReferenceRecommendation に入れる。現行が基準未満でも評価し、その旨を警告に残す。
         /// </summary>
@@ -317,11 +442,24 @@ namespace AstcTextureOptimizer.Editor
                 : ordered.ThenByDescending(candidate => (int)candidate.Quality).ToList();
         }
 
+        /// <summary>候補を評価し、今の設定と比べた判定（絶対基準 + 現行比）で合否を決める。</summary>
         private static CandidateRecord EvaluateCandidate(
             ICandidateEvaluator evaluator,
             IQualityPolicy policy,
             QualityProfile profile,
             CandidateMetrics baseline,
+            CompressionCandidate candidate,
+            long bytes,
+            CancellationToken cancellationToken)
+        {
+            return EvaluateCandidate(evaluator, metrics => policy.Evaluate(metrics, baseline, profile), baseline.Usage, candidate, bytes, cancellationToken);
+        }
+
+        /// <summary>候補を評価し、渡された判定で合否を決める（評価の失敗・測定値なし・例外の扱いは共通）。</summary>
+        private static CandidateRecord EvaluateCandidate(
+            ICandidateEvaluator evaluator,
+            Func<CandidateMetrics, PolicyVerdict> judge,
+            TextureUsage usage,
             CompressionCandidate candidate,
             long bytes,
             CancellationToken cancellationToken)
@@ -343,7 +481,7 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (Exception exception)
             {
-                metrics = CandidateMetrics.CreateFailed(candidate, bytes, baseline.Usage, exception.GetType().Name + ": " + exception.Message);
+                metrics = CandidateMetrics.CreateFailed(candidate, bytes, usage, exception.GetType().Name + ": " + exception.Message);
             }
 
             record.Metrics = metrics;
@@ -362,7 +500,7 @@ namespace AstcTextureOptimizer.Editor
                 return record;
             }
 
-            PolicyVerdict verdict = policy.Evaluate(metrics, baseline, profile);
+            PolicyVerdict verdict = judge(metrics);
             record.Reasons.AddRange(verdict.Reasons);
             switch (verdict.Outcome)
             {

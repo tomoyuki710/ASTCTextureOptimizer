@@ -183,7 +183,7 @@ namespace AstcTextureOptimizer.Editor
                     return true;
 
                 case EventType.KeyDown when current.keyCode == KeyCode.Space:
-                    state.IsShowingB = !state.IsShowingB;
+                    state.ToggleAB();
                     current.Use();
                     return true;
 
