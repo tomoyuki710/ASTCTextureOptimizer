@@ -32,6 +32,15 @@ namespace AstcTextureOptimizer.Editor
         private AnalysisJobState _lastState;
         private QualityProfileKind _profile = QualityProfileKind.Standard;
         private List<string> _excluded = new List<string>();
+
+        /// <summary>
+        /// 今の選択から集めた解析対象（ボタンに件数を出すため）。選択・プロジェクトが変わったときだけ集め直す
+        /// （描画のたびには集めない）。解析を始めるときは、同じ方法で集め直したものを使う。
+        /// </summary>
+        private CollectedTargets _selectionTargets = new CollectedTargets();
+
+        /// <summary>解析中にプロジェクトが変わり、選択の対象を集め直す必要があるか（ジョブが終わったら集め直す）。</summary>
+        private bool _isSelectionDirty;
         private string _message;
 
         /// <summary>_message が「解析を始めた・再開した」の知らせか（ジョブが終わったら消す）。</summary>
@@ -73,6 +82,7 @@ namespace AstcTextureOptimizer.Editor
             AnalysisJobRunner.Changed += OnJobChanged;
             RefreshCacheStatistics();
             RefreshApplied();
+            RefreshSelectionTargets();
 
             // 開き直し・domain reload の後は、以前の操作の知らせを残さない（実行中のジョブがあれば残す）。
             if (!AnalysisJobRunner.IsRunning)
@@ -108,9 +118,43 @@ namespace AstcTextureOptimizer.Editor
                 ClearJobMessage();
                 RefreshCacheStatistics();
                 RefreshApplied();
+                RefreshSelectionTargetsIfDirty();
             }
 
             Repaint();
+        }
+
+        private void OnSelectionChange()
+        {
+            RefreshSelectionTargets();
+            Repaint();
+        }
+
+        private void OnProjectChange()
+        {
+            // 解析中は一時素材のインポートのたびに呼ばれるので、集め直しはジョブが終わるまで待つ（解析中はボタンを押せない）。
+            if (AnalysisJobRunner.IsRunning)
+            {
+                _isSelectionDirty = true;
+                return;
+            }
+
+            RefreshSelectionTargets();
+            Repaint();
+        }
+
+        private void RefreshSelectionTargets()
+        {
+            _selectionTargets = TextureSelectionCollector.FromSelection(Selection.assetGUIDs);
+            _isSelectionDirty = false;
+        }
+
+        private void RefreshSelectionTargetsIfDirty()
+        {
+            if (_isSelectionDirty)
+            {
+                RefreshSelectionTargets();
+            }
         }
 
         private void ClearJobMessage()
@@ -229,13 +273,7 @@ namespace AstcTextureOptimizer.Editor
                 }
             }
 
-            using (new EditorGUI.DisabledScope(!CanAnalyze()))
-            {
-                if (GUILayout.Button("選択した素材を解析"))
-                {
-                    OnAnalyzeClicked();
-                }
-            }
+            DrawAnalyzeButton();
 
             if (!string.IsNullOrEmpty(_message))
             {
@@ -245,6 +283,40 @@ namespace AstcTextureOptimizer.Editor
             foreach (string excluded in _excluded.Take(10))
             {
                 EditorGUILayout.LabelField("除外: " + excluded, EditorStyles.miniLabel);
+            }
+        }
+
+        /// <summary>
+        /// 「選択した素材を解析」のボタン。押す前に、今の選択で解析の対象になる Texture2D の数と、除外する項目の数を出す。
+        /// 対象が 0 件のときは押せないようにし、選び方を下に出す。
+        /// </summary>
+        private void DrawAnalyzeButton()
+        {
+            int targetCount = _selectionTargets.Guids.Count;
+            int excludedCount = _selectionTargets.Excluded.Count;
+            EditorGUILayout.BeginHorizontal();
+            bool canPress = CanAnalyze() && targetCount > 0;
+            using (new EditorGUI.DisabledScope(!canPress))
+            {
+                const string tooltip = "Project ウィンドウで選択しているテクスチャと、選択しているフォルダの下にあるテクスチャを解析します。";
+                if (GUILayout.Button(new GUIContent($"選択した素材を解析（{targetCount} 件）", tooltip)))
+                {
+                    OnAnalyzeClicked();
+                }
+            }
+
+            if (excludedCount > 0)
+            {
+                string list = string.Join("\n", _selectionTargets.Excluded.Take(10));
+                string more = excludedCount > 10 ? $"\nほか {excludedCount - 10} 件" : string.Empty;
+                EditorGUILayout.LabelField(new GUIContent($"除外 {excludedCount} 件", list + more), EditorStyles.miniLabel, GUILayout.Width(80f));
+            }
+
+            EditorGUILayout.EndHorizontal();
+
+            if (targetCount == 0)
+            {
+                EditorGUILayout.LabelField("Project ウィンドウで、Assets/ 配下のテクスチャかフォルダを選択すると解析できます。", EditorStyles.miniLabel);
             }
         }
 
@@ -702,7 +774,9 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            CollectedTargets targets = TextureSelectionCollector.FromSelection(Selection.assetGUIDs);
+            // ボタンに出した件数と同じ方法で集め直す（選択の変更の知らせが届く前に押された場合にも、今の選択を使う）。
+            RefreshSelectionTargets();
+            CollectedTargets targets = _selectionTargets;
             _excluded = targets.Excluded;
             if (targets.Guids.Count == 0)
             {
