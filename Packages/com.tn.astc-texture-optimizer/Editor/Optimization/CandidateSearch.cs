@@ -235,7 +235,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 // 未評価の候補が合格する可能性があるため、現行維持とは判断しない。
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "合格候補がなく、測定値の無い（未評価の）候補がある。Analyze で不足分を評価する必要がある";
+                result.Reason = "この基準で判定するための測定値が足りない。「選択した素材を解析」で測ると判定できる";
                 yield break;
             }
 
@@ -338,7 +338,7 @@ namespace AstcTextureOptimizer.Editor
             if (hasMissing)
             {
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "今の設定では元画像との差が基準を超えている。基準を満たす形式を探すための測定値が無いため、解析し直す必要がある";
+                result.Reason = "今の設定では元画像との差が基準を超えている。基準を満たす形式を探すための測定値が足りない。「選択した素材を解析」で測ると判定できる";
                 yield break;
             }
 

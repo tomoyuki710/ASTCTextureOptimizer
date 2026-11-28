@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEngine;
 
@@ -18,6 +19,21 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>schema version が現在と異なる（未解析扱い）。</summary>
         SchemaMismatch,
+    }
+
+    /// <summary>保存済みのキャッシュの件数と合計容量。</summary>
+    public readonly struct CacheStatistics
+    {
+        public CacheStatistics(int fileCount, long totalBytes)
+        {
+            FileCount = fileCount;
+            TotalBytes = totalBytes;
+        }
+
+        /// <summary>キャッシュのファイル数（= キャッシュのあるテクスチャの数）。</summary>
+        public int FileCount { get; }
+
+        public long TotalBytes { get; }
     }
 
     /// <summary>
@@ -137,6 +153,113 @@ namespace AstcTextureOptimizer.Editor
 
             file.schemaVersion = CacheFile.CurrentSchemaVersion;
             AtomicFile.WriteAllText(GetFilePath(file.guid), JsonUtility.ToJson(file));
+        }
+
+        /// <summary>保存済みのキャッシュの件数と合計容量（キャッシュの形をしたファイルだけを数える。書き込み途中の一時ファイルは数えない）。</summary>
+        public CacheStatistics GetStatistics()
+        {
+            int count = 0;
+            long bytes = 0;
+            foreach (string path in EnumerateCacheFiles())
+            {
+                count++;
+                bytes += new FileInfo(path).Length;
+            }
+
+            return new CacheStatistics(count, bytes);
+        }
+
+        /// <summary>
+        /// キャッシュをすべて削除し、削除した件数を返す。安全のため、キャッシュの形をしたファイル
+        /// （<c>&lt;GUID 先頭 2 桁&gt;/&lt;GUID&gt;.json</c> と、同じフォルダの書き込み途中の一時ファイル）だけを消し、
+        /// 空になったフォルダを片付ける。それ以外のファイル・フォルダ（ルートの外を含む）には触れない。
+        /// </summary>
+        public int DeleteAll()
+        {
+            if (!Directory.Exists(RootDirectory))
+            {
+                return 0;
+            }
+
+            int deleted = 0;
+            foreach (string folder in Directory.GetDirectories(RootDirectory))
+            {
+                if (!IsShardFolderName(Path.GetFileName(folder)))
+                {
+                    continue;
+                }
+
+                foreach (string path in Directory.GetFiles(folder))
+                {
+                    string name = Path.GetFileName(path);
+                    if (IsCacheFileName(name))
+                    {
+                        File.Delete(path);
+                        deleted++;
+                    }
+                    else if (IsTemporaryFileName(name))
+                    {
+                        File.Delete(path);
+                    }
+                }
+
+                DeleteIfEmpty(folder);
+            }
+
+            DeleteIfEmpty(RootDirectory);
+            return deleted;
+        }
+
+        private IEnumerable<string> EnumerateCacheFiles()
+        {
+            if (!Directory.Exists(RootDirectory))
+            {
+                yield break;
+            }
+
+            foreach (string folder in Directory.GetDirectories(RootDirectory))
+            {
+                if (!IsShardFolderName(Path.GetFileName(folder)))
+                {
+                    continue;
+                }
+
+                foreach (string path in Directory.GetFiles(folder, "*" + FileExtension))
+                {
+                    if (IsCacheFileName(Path.GetFileName(path)))
+                    {
+                        yield return path;
+                    }
+                }
+            }
+        }
+
+        /// <summary>GUID 先頭 2 桁のフォルダ名（小文字の 16 進 2 桁）か。</summary>
+        private static bool IsShardFolderName(string name)
+        {
+            return name != null && name.Length == 2 && IsValidGuid(name + new string('0', GuidLength - 2));
+        }
+
+        /// <summary>&lt;GUID&gt;.json か。</summary>
+        private static bool IsCacheFileName(string name)
+        {
+            bool hasExtension = name.EndsWith(FileExtension, StringComparison.Ordinal);
+            return hasExtension && IsValidGuid(name.Substring(0, name.Length - FileExtension.Length));
+        }
+
+        /// <summary>書き込み途中の一時ファイル（<c>&lt;GUID&gt;.json.&lt;id&gt;.tmp</c>。<see cref="AtomicFile"/> が作る）か。</summary>
+        private static bool IsTemporaryFileName(string name)
+        {
+            bool isTemporary = name.EndsWith(".tmp", StringComparison.Ordinal) && name.Length > GuidLength + FileExtension.Length;
+            return isTemporary && IsCacheFileName(name.Substring(0, GuidLength + FileExtension.Length));
+        }
+
+        private static void DeleteIfEmpty(string folder)
+        {
+            if (Directory.Exists(folder) && Directory.GetFileSystemEntries(folder).Length == 0)
+            {
+                Directory.Delete(folder);
+            }
         }
 
         private static bool IsWellFormed(CacheFile file, string guid)

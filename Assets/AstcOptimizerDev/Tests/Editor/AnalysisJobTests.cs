@@ -174,9 +174,75 @@ namespace AstcOptimizerDev.Tests
             Assert.IsNull(state);
         }
 
-        private AnalysisJob CreateJob(List<string> targets)
+        [Test]
+        public void Rejudge_AfterAnalyze_HasNoImports_AndSameJudgement()
         {
-            return new AnalysisJob(targets, new SearchSettings(), CreateLooseProfile(), _cache, _stateStore);
+            List<string> targets = new List<string> { CopyTexture("R1"), CopyTexture("R2") };
+            AnalysisJob analyzed = CreateJob(targets);
+            RunToEnd(analyzed);
+
+            AnalysisJob rejudged = CreateJob(targets, AnalysisJobMode.Rejudge);
+            RunToEnd(rejudged);
+
+            Assert.AreEqual(AnalysisJobStatus.Completed, rejudged.Status, rejudged.Reason);
+            Assert.AreEqual(AnalysisJobMode.Rejudge, rejudged.Mode);
+            Assert.AreEqual(2, rejudged.CachedCount);
+            Assert.AreEqual(0, rejudged.AnalyzedCount);
+            for (int i = 0; i < targets.Count; i++)
+            {
+                OptimizationResult result = rejudged.Results[i];
+                Assert.AreEqual(0, result.Counters.ImportCount, "再判定はインポートしない");
+                Assert.AreEqual(0, result.Counters.DecodedMipCount, "再判定は復号しない");
+                Assert.AreEqual(analyzed.Results[i].Status, result.Status);
+                Assert.AreEqual(analyzed.Results[i].Recommended, result.Recommended);
+            }
+        }
+
+        [Test]
+        public void Rejudge_WithoutMeasurements_CountsAsNotAnalyzed_NotInterrupted()
+        {
+            AnalysisJob job = CreateJob(new List<string> { CopyTexture("NoCache") }, AnalysisJobMode.Rejudge);
+            RunToEnd(job);
+
+            Assert.AreEqual(AnalysisJobStatus.Completed, job.Status, job.Reason);
+            Assert.AreEqual(OptimizationStatus.NotAnalyzed, job.Results[0].Status);
+            Assert.AreEqual(1, job.NotAnalyzedCount);
+            Assert.AreEqual(0, job.InterruptedCount, "測定値が無いだけなので中断には数えない");
+            Assert.AreEqual(0, job.Results[0].Counters.ImportCount);
+        }
+
+        [Test]
+        public void Rejudge_ModeIsSaved_AndResumedAsRejudge()
+        {
+            AnalysisJob job = CreateJob(new List<string> { CopyTexture("M1"), CopyTexture("M2") }, AnalysisJobMode.Rejudge);
+            job.Interrupt("テスト");
+            job.Dispose();
+
+            Assert.IsTrue(_stateStore.TryLoad(out AnalysisJobState state));
+            Assert.AreEqual(AnalysisJobMode.Rejudge, state.mode);
+            using (AnalysisJob resumed = AnalysisJob.CreateResumed(state, _cache, _stateStore))
+            {
+                Assert.AreEqual(AnalysisJobMode.Rejudge, resumed.Mode);
+            }
+        }
+
+        [Test]
+        public void OldStateFileWithoutMode_LoadsAsAnalyze()
+        {
+            AnalysisJob job = CreateJob(new List<string> { MissingGuid }, AnalysisJobMode.Rejudge);
+            job.Dispose();
+            string path = Path.Combine(_tempRoot, "Jobs", "LastJob.json");
+            string json = File.ReadAllText(path);
+            Assert.IsTrue(json.Contains("\"mode\":1"), json);
+            File.WriteAllText(path, json.Replace("\"mode\":1,", string.Empty));
+
+            Assert.IsTrue(_stateStore.TryLoad(out AnalysisJobState state));
+            Assert.AreEqual(AnalysisJobMode.Analyze, state.mode, "mode の無い古い状態ファイルは解析として読む");
+        }
+
+        private AnalysisJob CreateJob(List<string> targets, AnalysisJobMode mode = AnalysisJobMode.Analyze)
+        {
+            return new AnalysisJob(targets, new SearchSettings(), CreateLooseProfile(), _cache, _stateStore, mode);
         }
 
         /// <summary>予算 0 で Tick を繰り返して最後まで進め、各 Tick 後の進捗率を返す。</summary>

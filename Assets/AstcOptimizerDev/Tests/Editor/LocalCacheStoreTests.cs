@@ -162,9 +162,74 @@ namespace AstcOptimizerDev.Tests
             File.WriteAllText(path, text);
         }
 
-        private static CacheFile CreateFile()
+        private const string OtherGuid = "ab0123456789abcdef0123456789abcd";
+
+        [Test]
+        public void GetStatistics_WithoutRoot_ReturnsZero()
         {
-            CacheFile file = new CacheFile { guid = Guid };
+            CacheStatistics statistics = _store.GetStatistics();
+            Assert.AreEqual(0, statistics.FileCount);
+            Assert.AreEqual(0, statistics.TotalBytes);
+        }
+
+        [Test]
+        public void GetStatistics_CountsOnlyCacheFiles()
+        {
+            _store.Save(CreateFile());
+            _store.Save(CreateFile(OtherGuid));
+            WriteFile(_store.GetFilePath(Guid) + ".leftover.tmp", "partial");
+            WriteFile(Path.Combine(_rootDirectory, "readme.txt"), "not a cache file");
+
+            CacheStatistics statistics = _store.GetStatistics();
+
+            Assert.AreEqual(2, statistics.FileCount, "書き込み途中の一時ファイルや無関係のファイルは数えない");
+            long expected = new FileInfo(_store.GetFilePath(Guid)).Length + new FileInfo(_store.GetFilePath(OtherGuid)).Length;
+            Assert.AreEqual(expected, statistics.TotalBytes);
+        }
+
+        [Test]
+        public void DeleteAll_RemovesCacheFilesAndTemporaryFiles_KeepsOthers()
+        {
+            _store.Save(CreateFile());
+            _store.Save(CreateFile(OtherGuid));
+            string temporary = _store.GetFilePath(Guid) + ".leftover.tmp";
+            WriteFile(temporary, "partial");
+            string unrelatedFile = Path.Combine(_rootDirectory, "readme.txt");
+            WriteFile(unrelatedFile, "not a cache file");
+            string unrelatedFolderFile = Path.Combine(_rootDirectory, "Other", "keep.json");
+            WriteFile(unrelatedFolderFile, "{}");
+
+            int deleted = _store.DeleteAll();
+
+            Assert.AreEqual(2, deleted);
+            Assert.IsFalse(File.Exists(_store.GetFilePath(Guid)));
+            Assert.IsFalse(File.Exists(_store.GetFilePath(OtherGuid)));
+            Assert.IsFalse(File.Exists(temporary), "書き込み途中の一時ファイルも消す");
+            Assert.IsFalse(Directory.Exists(Path.GetDirectoryName(_store.GetFilePath(Guid))), "空になった 2 桁のフォルダは片付ける");
+            Assert.IsTrue(File.Exists(unrelatedFile), "キャッシュの形をしていないファイルは消さない");
+            Assert.IsTrue(File.Exists(unrelatedFolderFile), "キャッシュの形をしていないフォルダの中は消さない");
+            Assert.AreEqual(0, _store.GetStatistics().FileCount);
+        }
+
+        [Test]
+        public void DeleteAll_RemovesEmptyRoot_AndToleratesMissingRoot()
+        {
+            _store.Save(CreateFile());
+
+            Assert.AreEqual(1, _store.DeleteAll());
+            Assert.IsFalse(Directory.Exists(_rootDirectory), "空になったルートは片付ける");
+            Assert.AreEqual(0, _store.DeleteAll(), "ルートが無くても例外にしない");
+        }
+
+        private static void WriteFile(string path, string text)
+        {
+            Directory.CreateDirectory(Path.GetDirectoryName(path));
+            File.WriteAllText(path, text);
+        }
+
+        private static CacheFile CreateFile(string guid = Guid)
+        {
+            CacheFile file = new CacheFile { guid = guid };
             CacheSource source = new CacheSource
             {
                 sourceFingerprint = "fp-1",

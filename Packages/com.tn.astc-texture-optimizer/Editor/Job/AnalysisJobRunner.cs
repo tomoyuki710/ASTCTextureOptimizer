@@ -50,14 +50,14 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>ジョブを始める。実行中・Play Mode 中は始めず false。</summary>
-        public static bool TryStart(IReadOnlyList<string> guids, SearchSettings search, QualityProfile profile)
+        public static bool TryStart(IReadOnlyList<string> guids, SearchSettings search, QualityProfile profile, AnalysisJobMode mode = AnalysisJobMode.Analyze)
         {
             if (!CanStart())
             {
                 return false;
             }
 
-            Begin(new AnalysisJob(guids, search, profile, new LocalCacheStore(), StateStore));
+            Begin(new AnalysisJob(guids, search, profile, new LocalCacheStore(), StateStore, mode));
             return true;
         }
 

@@ -23,6 +23,16 @@ namespace AstcTextureOptimizer.Editor
         Interrupted,
     }
 
+    /// <summary>ジョブが 1 テクスチャごとに行う処理。値は状態ファイルに保存するので変えない（0 = 古いファイルの既定）。</summary>
+    public enum AnalysisJobMode
+    {
+        /// <summary>解析（足りない測定値だけ測る。キャッシュに保存する）。</summary>
+        Analyze = 0,
+
+        /// <summary>再判定（保存済みの測定値だけで判定し直す。インポート・復号なし。キャッシュに書かない）。</summary>
+        Rejudge = 1,
+    }
+
     /// <summary>解析ジョブの状態ファイル（再開と、ウィンドウを開き直したときの表示に使う）。JsonUtility で読み書きする。</summary>
     [Serializable]
     public sealed class AnalysisJobState
@@ -35,6 +45,9 @@ namespace AstcTextureOptimizer.Editor
         public string reason;
         public string startedAtUtc;
         public string updatedAtUtc;
+
+        /// <summary>処理の種類（古い状態ファイルには無いので既定の Analyze になる）。</summary>
+        public AnalysisJobMode mode = AnalysisJobMode.Analyze;
 
         /// <summary>開始時に固定した対象（GUID）。</summary>
         public List<string> guids = new List<string>();
@@ -49,6 +62,9 @@ namespace AstcTextureOptimizer.Editor
         public int failedCount;
         public int skippedCount;
         public int interruptedCount;
+
+        /// <summary>再判定で、判定に必要な測定値が無かった件数（「未解析」。中断には数えない）。</summary>
+        public int notAnalyzedCount;
 
         public bool CanResume => status == AnalysisJobStatus.Cancelled || status == AnalysisJobStatus.Interrupted;
     }

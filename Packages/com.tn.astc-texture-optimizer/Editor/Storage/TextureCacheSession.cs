@@ -93,6 +93,28 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>現行の結果（ASTC であり、現行の指標まで評価できたもの）を保存する。</summary>
+        /// <summary>
+        /// 今の設定の実効形式が ASTC LDR ではない（評価対象外）と分かったことを保存する。
+        /// 入力指紋と現行設定の署名が同じ間は、次回の解析・再判定でインポートせずに対象外と判定できる。
+        /// </summary>
+        public void StoreNonAstcCurrent(string effectiveFormat)
+        {
+            Source.currentSignature = CurrentSignature;
+            Source.isCurrentAstc = false;
+            Source.currentFormat = effectiveFormat;
+            Source.hasBaseline = false;
+            TrySave();
+        }
+
+        /// <summary>保存済みの「今の設定は ASTC LDR ではない」を戻す。入力指紋と現行設定の署名が同じときだけ true。</summary>
+        public bool TryRestoreNonAstcCurrent(out string effectiveFormat)
+        {
+            bool isSameCurrent = Source.currentSignature == CurrentSignature;
+            bool isNonAstc = isSameCurrent && !Source.isCurrentAstc && !string.IsNullOrEmpty(Source.currentFormat);
+            effectiveFormat = isNonAstc ? Source.currentFormat : null;
+            return isNonAstc;
+        }
+
         public void StoreCurrent(OptimizationResult result, bool isSrgb)
         {
             bool isEvaluated = result.BaselineMetrics != null && result.BaselineMetrics.Status == CandidateEvaluationStatus.Evaluated;

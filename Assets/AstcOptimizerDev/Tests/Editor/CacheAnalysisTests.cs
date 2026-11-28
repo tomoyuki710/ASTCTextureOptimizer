@@ -302,10 +302,29 @@ namespace AstcOptimizerDev.Tests
             return TextureAnalyzer.Analyze(guid, CreateSettings(CreateLooseProfile()), CancellationToken.None);
         }
 
-        private static string CopyTexture(string name)
+        [Test]
+        public void NonAstcCurrent_IsCached_AndJudgedWithoutImport()
+        {
+            // NPOT + mipmap の画像は、Android の実効形式が ASTC にならない（RGBA32）ため評価対象外。
+            string guid = CopyTexture("NonAstc", TestTextureGenerator.OutputFolder + "/Color_NPOT_300x200.png");
+
+            OptimizationResult first = Analyze(guid);
+            Assert.AreEqual(OptimizationStatus.NotApplicable, first.Status, first.Reason);
+            Assert.Greater(first.Counters.ImportCount, 0, "1 回目は今の設定をインポートして確かめる");
+
+            OptimizationResult second = Analyze(guid);
+            Assert.AreEqual(OptimizationStatus.NotApplicable, second.Status, second.Reason);
+            Assert.AreEqual(0, second.Counters.ImportCount, "2 回目は保存済みの結果で対象外と判定する（インポートしない）");
+            Assert.AreEqual(first.Reason, second.Reason);
+
+            OptimizationResult rejudged = TextureAnalyzer.Rejudge(guid, CreateSettings(CreateLooseProfile()), CancellationToken.None);
+            Assert.AreEqual(OptimizationStatus.NotApplicable, rejudged.Status, "再判定でも「未解析」ではなく対象外");
+        }
+
+        private static string CopyTexture(string name, string sourcePath = SourcePath)
         {
             string path = $"{WorkFolder}/{name}.png";
-            Assert.IsTrue(AssetDatabase.CopyAsset(SourcePath, path), "テスト画像を複製できること: " + path);
+            Assert.IsTrue(AssetDatabase.CopyAsset(sourcePath, path), "テスト画像を複製できること: " + path);
             return AssetDatabase.AssetPathToGUID(path);
         }
 

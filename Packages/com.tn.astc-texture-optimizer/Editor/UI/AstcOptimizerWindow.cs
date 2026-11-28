@@ -38,6 +38,9 @@ namespace AstcTextureOptimizer.Editor
         private bool _isJobMessage;
         private Vector2 _scroll;
 
+        /// <summary>キャッシュの件数と容量（開いたとき・ジョブが変わったとき・削除の後だけ数え直す）。</summary>
+        private CacheStatistics _cacheStatistics;
+
         [MenuItem("Tools/ASTC Texture Optimizer")]
         private static void InspectorOpen()
         {
@@ -60,6 +63,7 @@ namespace AstcTextureOptimizer.Editor
             _environment = AndroidEnvironmentValidator.Validate();
             _lastState = AnalysisJobRunner.LoadLastState();
             AnalysisJobRunner.Changed += OnJobChanged;
+            RefreshCacheStatistics();
 
             // 開き直し・domain reload の後は、以前の操作の知らせを残さない（実行中のジョブがあれば残す）。
             if (!AnalysisJobRunner.IsRunning)
@@ -81,6 +85,7 @@ namespace AstcTextureOptimizer.Editor
             DrawJob();
             DrawEnvironment();
             DrawSettings();
+            DrawCache();
             DrawSummary();
             DrawResults();
         }
@@ -91,6 +96,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 _lastState = AnalysisJobRunner.LoadLastState();
                 ClearJobMessage();
+                RefreshCacheStatistics();
             }
 
             Repaint();
@@ -136,10 +142,13 @@ namespace AstcTextureOptimizer.Editor
         private void DrawActiveJob(AnalysisJob job)
         {
             Rect bar = GUILayoutUtility.GetRect(18f, 18f, "TextField");
-            EditorGUI.ProgressBar(bar, job.Progress, $"解析中 {job.Progress * 100f:0}%（{job.ProcessedCount} / {job.TotalCount} 件を処理済み）");
-            EditorGUILayout.LabelField(
-                $"キャッシュ再利用 {job.CachedCount} / 今回解析 {job.AnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount} / 中断 {job.InterruptedCount}",
-                EditorStyles.miniLabel);
+            bool isRejudge = job.Mode == AnalysisJobMode.Rejudge;
+            string action = isRejudge ? "再判定中" : "解析中";
+            EditorGUI.ProgressBar(bar, job.Progress, $"{action} {job.Progress * 100f:0}%（{job.ProcessedCount} / {job.TotalCount} 件を処理済み）");
+            string counts = isRejudge
+                ? $"判定 {job.CachedCount} / 未解析 {job.NotAnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount}"
+                : $"キャッシュ再利用 {job.CachedCount} / 今回解析 {job.AnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount} / 中断 {job.InterruptedCount}";
+            EditorGUILayout.LabelField(counts, EditorStyles.miniLabel);
 
             string path = job.CurrentAssetPath ?? "-";
             string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? job.CurrentUsage.Value.ToString() : "判定前";
@@ -198,9 +207,16 @@ namespace AstcTextureOptimizer.Editor
         private void DrawSettings()
         {
             // 圧縮 Quality の選択と Compare（全候補の評価）は当面出さず、常に Best の候補で通常の解析をする。
-            int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
-            profileIndex = EditorGUILayout.Popup("画質の基準", profileIndex, ProfileNames);
-            _profile = ProfileKinds[profileIndex];
+            // 実行中は基準を変えさせない（途中で基準が変わると、一覧の判定が混ざるため）。
+            using (new EditorGUI.DisabledScope(AnalysisJobRunner.IsRunning))
+            {
+                int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
+                int selected = EditorGUILayout.Popup("画質の基準", profileIndex, ProfileNames);
+                if (selected != profileIndex)
+                {
+                    OnProfileChanged(ProfileKinds[selected]);
+                }
+            }
 
             using (new EditorGUI.DisabledScope(!CanAnalyze()))
             {
@@ -221,6 +237,86 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
+        /// <summary>キャッシュの件数・容量と、全削除のボタン（仕様第10.5節・第10.11節）。</summary>
+        private void DrawCache()
+        {
+            EditorGUILayout.BeginHorizontal();
+            string text = $"キャッシュ: {_cacheStatistics.FileCount} 件 / {_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB";
+            const string tooltip = "解析で測った値の保存先（プロジェクトの Library フォルダ）。画像は保存しない。"
+                + "Library を消すとキャッシュも消え、次の解析で測り直す。";
+            EditorGUILayout.LabelField(new GUIContent(text, tooltip), EditorStyles.miniLabel);
+            bool canDelete = !AnalysisJobRunner.IsRunning && _cacheStatistics.FileCount > 0;
+            using (new EditorGUI.DisabledScope(!canDelete))
+            {
+                if (GUILayout.Button("キャッシュをすべて削除", GUILayout.Width(150f)))
+                {
+                    OnDeleteCacheClicked();
+                }
+            }
+
+            EditorGUILayout.EndHorizontal();
+        }
+
+        private void OnDeleteCacheClicked()
+        {
+            DeleteAllCache();
+        }
+
+        private void DeleteAllCache()
+        {
+            string message = $"保存済みの測定値 {_cacheStatistics.FileCount} 件（{_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB）をすべて削除します。\n"
+                + "次に解析するときは、すべて測り直します（時間がかかります）。表示中の一覧はそのまま残ります。";
+            if (!EditorUtility.DisplayDialog("キャッシュをすべて削除", message, "削除する", "キャンセル"))
+            {
+                return;
+            }
+
+            if (AnalysisJobRunner.IsRunning)
+            {
+                _message = "解析中はキャッシュを削除できません。";
+                _isJobMessage = false;
+                return;
+            }
+
+            int deleted = new LocalCacheStore().DeleteAll();
+            RefreshCacheStatistics();
+            _message = $"キャッシュを {deleted} 件削除しました。";
+            _isJobMessage = false;
+        }
+
+        private void RefreshCacheStatistics()
+        {
+            _cacheStatistics = new LocalCacheStore().GetStatistics();
+        }
+
+        private void OnProfileChanged(QualityProfileKind profile)
+        {
+            _profile = profile;
+            RejudgeDisplayedResults();
+        }
+
+        /// <summary>
+        /// 表示中の一覧を、新しい「画質の基準」で判定し直す（保存済みの測定値だけを使う。インポートなし）。
+        /// 一覧が無ければ何もしない（次の解析から新しい基準を使う）。
+        /// </summary>
+        private void RejudgeDisplayedResults()
+        {
+            AnalysisJob shown = AnalysisJobRunner.Current;
+            if (shown == null || shown.IsActive || shown.Targets.Count == 0)
+            {
+                return;
+            }
+
+            List<string> targets = new List<string>(shown.Targets);
+            SearchSettings search = new SearchSettings { Mode = SearchMode.Best };
+            bool isStarted = AnalysisJobRunner.TryStart(targets, search, QualityProfile.Create(_profile), AnalysisJobMode.Rejudge);
+            int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
+            _message = isStarted
+                ? $"画質の基準を「{ProfileNames[profileIndex]}」に変えたので、表示中の {targets.Count} 件を判定し直しています（保存済みの測定値だけを使います）。"
+                : "判定し直せません（Play Mode 中など）。";
+            _isJobMessage = isStarted;
+        }
+
         private void DrawSummary()
         {
             if (Results.Count == 0)
@@ -234,9 +330,11 @@ namespace AstcTextureOptimizer.Editor
             int notApplicable = Results.Count(result => result.Status == OptimizationStatus.NotApplicable);
             int review = Results.Count(result => result.Status == OptimizationStatus.ReviewRequired);
             int improve = Results.Count(result => result.Status == OptimizationStatus.ImproveQuality);
+            int notAnalyzed = Results.Count(result => result.Status == OptimizationStatus.NotAnalyzed);
             long increasedBytes = Results.Sum(result => result.IncreasedBytes);
+            string notAnalyzedText = notAnalyzed > 0 ? $" / 未解析 {notAnalyzed}" : string.Empty;
             EditorGUILayout.LabelField(
-                $"解析 {Results.Count} 件 / 推奨 {recommended} / 画質改善 {improve} / 要確認 {review} / 対象外 {notApplicable} / "
+                $"解析 {Results.Count} 件 / 推奨 {recommended} / 画質改善 {improve} / 要確認 {review} / 対象外 {notApplicable}{notAnalyzedText} / "
                 + $"テクスチャのメモリ削減（推定）: {savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB） / "
                 + $"画質改善による容量の増加: +{increasedBytes / BytesPerMiB:0.###} MiB",
                 EditorStyles.miniLabel);

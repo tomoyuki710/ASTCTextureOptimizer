@@ -142,10 +142,16 @@ namespace AstcTextureOptimizer.Editor
             IReadOnlyList<double> knownCutoffs = settings.KnownCutoffs ?? Array.Empty<double>();
             List<double> metricCutoffs = knownCutoffs.Union(settings.Parameters.InformationalCutoffs).ToList();
             TextureCacheSession cache = OpenCache(result, settings, environment);
+            if (cache.TryRestoreNonAstcCurrent(out string nonAstcFormat))
+            {
+                SetNonAstcCurrent(result, nonAstcFormat);
+                yield break;
+            }
+
             if (!cache.TryRestoreCurrent(result, metricCutoffs))
             {
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "未解析: 現在の入力・現行設定に対する現行の結果が保存されていない（Analyze が必要）";
+                result.Reason = "まだ解析していない（または画像・設定が変わった）。「選択した素材を解析」で測ると判定できる";
                 yield break;
             }
 
@@ -189,6 +195,13 @@ namespace AstcTextureOptimizer.Editor
 
             using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters, cache?.SourceFileSha256))
             {
+                if (cache != null && cache.TryRestoreNonAstcCurrent(out string nonAstcFormat))
+                {
+                    // 前回の解析で、今の設定が ASTC LDR ではないと分かっている（インポートしない）。
+                    SetNonAstcCurrent(result, nonAstcFormat);
+                    yield break;
+                }
+
                 bool isSrgb;
                 bool isRestored = cache != null && cache.TryRestoreCurrent(result, metricCutoffs);
                 result.Counters.IsCurrentFromCache = isRestored;
@@ -201,6 +214,8 @@ namespace AstcTextureOptimizer.Editor
                     yield return StageImportCurrent;
                     if (!TryImportCurrent(result, session, snapshot, settings, out CurrentImport current))
                     {
+                        // 現行が ASTC LDR ではない（対象外）。次回インポートせずに判定できるよう保存する。
+                        cache?.StoreNonAstcCurrent(result.CurrentFormat);
                         yield break;
                     }
 
@@ -262,8 +277,7 @@ namespace AstcTextureOptimizer.Editor
             ImportedTexture imported = session.ImportCurrent();
             if (!AstcBlockFormat.TryFromTextureFormat(imported.Format, out AstcBlockFormat currentFormat))
             {
-                SetNotApplicable(result, $"現行の Android 実効形式が ASTC LDR ではない（{imported.Format}）");
-                result.CurrentFormat = imported.Format.ToString();
+                SetNonAstcCurrent(result, imported.Format.ToString());
                 return false;
             }
 
@@ -332,6 +346,12 @@ namespace AstcTextureOptimizer.Editor
         private static void Report(TextureAnalysisSettings settings, string assetPath, string stage)
         {
             settings.Progress?.Invoke(new AnalysisProgressInfo { AssetPath = assetPath, Stage = stage });
+        }
+
+        private static void SetNonAstcCurrent(OptimizationResult result, string effectiveFormat)
+        {
+            SetNotApplicable(result, $"現行の Android 実効形式が ASTC LDR ではない（{effectiveFormat}）");
+            result.CurrentFormat = effectiveFormat;
         }
 
         private static void SetNotApplicable(OptimizationResult result, string reason)

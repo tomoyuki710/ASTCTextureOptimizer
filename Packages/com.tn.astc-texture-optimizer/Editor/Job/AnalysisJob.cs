@@ -27,7 +27,14 @@ namespace AstcTextureOptimizer.Editor
         private int _nextIndex;
 
         /// <param name="stateStore">状態の保存先。null なら保存しない（テスト用）。</param>
-        public AnalysisJob(IReadOnlyList<string> guids, SearchSettings search, QualityProfile profile, LocalCacheStore cache, AnalysisJobStateStore stateStore)
+        /// <param name="mode">1 テクスチャごとの処理（既定は解析。再判定は保存済みの測定値だけで判定し直す）。</param>
+        public AnalysisJob(
+            IReadOnlyList<string> guids,
+            SearchSettings search,
+            QualityProfile profile,
+            LocalCacheStore cache,
+            AnalysisJobStateStore stateStore,
+            AnalysisJobMode mode = AnalysisJobMode.Analyze)
         {
             _cache = cache ?? throw new ArgumentNullException(nameof(cache));
             _stateStore = stateStore;
@@ -35,6 +42,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 jobId = Guid.NewGuid().ToString("N"),
                 status = AnalysisJobStatus.Running,
+                mode = mode,
                 startedAtUtc = DateTime.UtcNow.ToString("o"),
                 search = Copy(search),
                 profile = Copy(profile),
@@ -51,11 +59,13 @@ namespace AstcTextureOptimizer.Editor
             SaveState();
         }
 
-        /// <summary>保存した状態（キャンセル・中断したジョブ）から、同じ対象と設定で新しいジョブを作る。</summary>
+        /// <summary>保存した状態（キャンセル・中断したジョブ）から、同じ対象・設定・処理の種類で新しいジョブを作る。</summary>
         public static AnalysisJob CreateResumed(AnalysisJobState state, LocalCacheStore cache, AnalysisJobStateStore stateStore)
         {
-            return new AnalysisJob(state.guids, state.search, state.profile, cache, stateStore);
+            return new AnalysisJob(state.guids, state.search, state.profile, cache, stateStore, state.mode);
         }
+
+        public AnalysisJobMode Mode => _state.mode;
 
         public AnalysisJobStatus Status => _state.status;
 
@@ -86,6 +96,9 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>途中で止まった件数（キャンセル・中断時の処理中の 1 件、解析中に元画像が変わった件）。</summary>
         public int InterruptedCount => _state.interruptedCount;
+
+        /// <summary>再判定で、判定に必要な測定値が無かった件数（「未解析」。解析すると測れる）。</summary>
+        public int NotAnalyzedCount => _state.notAnalyzedCount;
 
         /// <summary>全体の進捗率（処理済み / 全対象）。後退しない。全対象 0 件なら 1。</summary>
         public float Progress => TotalCount == 0 ? 1f : (float)ProcessedCount / TotalCount;
@@ -174,7 +187,10 @@ namespace AstcTextureOptimizer.Editor
                     return;
                 }
 
-                _currentRun = TextureAnalyzer.CreateAnalysisRun(_state.guids[_nextIndex], CreateSettings(), CancellationToken.None);
+                string guid = _state.guids[_nextIndex];
+                _currentRun = Mode == AnalysisJobMode.Rejudge
+                    ? TextureAnalyzer.CreateRejudgeRun(guid, CreateSettings(), CancellationToken.None)
+                    : TextureAnalyzer.CreateAnalysisRun(guid, CreateSettings(), CancellationToken.None);
             }
 
             if (!_currentRun.Step())
@@ -223,6 +239,10 @@ namespace AstcTextureOptimizer.Editor
                 case OptimizationStatus.Failed:
                     _state.failedCount++;
                     break;
+                case OptimizationStatus.NotAnalyzed when Mode == AnalysisJobMode.Rejudge:
+                    // 再判定の未解析は、測定値が無いだけ（止まったわけではない）。
+                    _state.notAnalyzedCount++;
+                    return;
                 case OptimizationStatus.NotAnalyzed:
                 case OptimizationStatus.Cancelled:
                     _state.interruptedCount++;
