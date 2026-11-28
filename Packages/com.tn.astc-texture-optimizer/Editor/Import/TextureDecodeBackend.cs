@@ -44,7 +44,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (texture.format != TextureFormat.RGBA32)
             {
-                throw new InvalidOperationException($"RGBA32 ではありません: {texture.format}");
+                throw new InvalidOperationException(Loc.T($"RGBA32 ではありません: {texture.format}", $"Not RGBA32: {texture.format}"));
             }
 
             int width = AstcMemoryEstimator.GetMipWidth(texture.width, mipLevel);
@@ -98,7 +98,9 @@ namespace AstcTextureOptimizer.Editor
             Color32[] pixels = texture.GetPixels32(mipLevel);
             if (pixels.Length != width * height)
             {
-                throw new InvalidOperationException($"GetPixels32 の要素数が想定と異なります: {pixels.Length} != {width * height}");
+                throw new InvalidOperationException(Loc.T(
+                    $"GetPixels32 の要素数が想定と異なります: {pixels.Length} != {width * height}",
+                    $"The element count of GetPixels32 differs from the expected one: {pixels.Length} != {width * height}"));
             }
 
             byte[] rgba = new byte[pixels.Length * 4];

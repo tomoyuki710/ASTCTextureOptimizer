@@ -99,7 +99,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (a.Width != b.Width || a.Height != b.Height)
             {
-                throw new ArgumentException("寸法が異なる画像の差分は作れない。");
+                throw new ArgumentException(Loc.T("寸法が異なる画像の差分は作れない。", "Cannot create a diff of images with different sizes."));
             }
 
             if (usage == TextureUsage.NormalMap)

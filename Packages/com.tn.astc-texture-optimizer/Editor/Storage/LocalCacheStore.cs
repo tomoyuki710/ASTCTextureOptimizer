@@ -59,7 +59,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (string.IsNullOrEmpty(rootDirectory))
             {
-                throw new ArgumentException("保存先のルートが空です。", nameof(rootDirectory));
+                throw new ArgumentException(Loc.T("保存先のルートが空です。", "The root of the save location is empty."), nameof(rootDirectory));
             }
 
             RootDirectory = Path.GetFullPath(rootDirectory);
@@ -120,7 +120,9 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (Exception exception) when (exception is ArgumentException || exception is IOException || exception is UnauthorizedAccessException)
             {
-                Debug.LogWarning($"[{nameof(LocalCacheStore)}] キャッシュを読めないため未解析として扱います: {path} ({exception.Message})");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(LocalCacheStore)}] キャッシュを読めないため未解析として扱います: {path} ({exception.Message})",
+                    $"[{nameof(LocalCacheStore)}] Treated as not analyzed because the cache cannot be read: {path} ({exception.Message})"));
                 status = CacheLoadStatus.Corrupted;
                 return false;
             }
@@ -133,7 +135,9 @@ namespace AstcTextureOptimizer.Editor
 
             if (!IsWellFormed(loaded, guid))
             {
-                Debug.LogWarning($"[{nameof(LocalCacheStore)}] キャッシュの内容が不正なため未解析として扱います: {path}");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(LocalCacheStore)}] キャッシュの内容が不正なため未解析として扱います: {path}",
+                    $"[{nameof(LocalCacheStore)}] Treated as not analyzed because the cache content is invalid: {path}"));
                 status = CacheLoadStatus.Corrupted;
                 return false;
             }
@@ -294,7 +298,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!IsValidGuid(guid))
             {
-                throw new ArgumentException($"GUID の形式が不正です: {guid}", nameof(guid));
+                throw new ArgumentException(Loc.T($"GUID の形式が不正です: {guid}", $"Invalid GUID format: {guid}"), nameof(guid));
             }
         }
     }

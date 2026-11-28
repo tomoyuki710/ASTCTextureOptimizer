@@ -53,10 +53,10 @@ namespace AstcTextureOptimizer.Editor
     /// </summary>
     public static class TextureAnalyzer
     {
-        public const string StageImportCurrent = "現行版のインポートと復号";
-        public const string StagePrepareReference = "非圧縮参照のインポートと現行版の画質評価";
-        public const string StageEvaluateCandidate = "候補の圧縮・復号・画質評価";
-        public const string StageRejudge = "保存済みの指標による再判定";
+        public static string StageImportCurrent => Loc.T("現行版のインポートと復号", "Importing and decoding the current version");
+        public static string StagePrepareReference => Loc.T("非圧縮参照のインポートと現行版の画質評価", "Importing the uncompressed reference and evaluating the current version");
+        public static string StageEvaluateCandidate => Loc.T("候補の圧縮・復号・画質評価", "Compressing, decoding and evaluating a candidate");
+        public static string StageRejudge => Loc.T("保存済みの指標による再判定", "Re-judging with saved measurements");
         public static OptimizationResult Analyze(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
             using (TextureAnalysisRun run = CreateAnalysisRun(guid, settings, cancellationToken))
@@ -93,7 +93,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (settings.Cache == null)
             {
-                throw new ArgumentException("再判定には settings.Cache が必要です。", nameof(settings));
+                throw new ArgumentException(Loc.T("再判定には settings.Cache が必要です。", "Re-judging requires settings.Cache."), nameof(settings));
             }
 
             OptimizationResult result = CreateResult(guid, settings);
@@ -115,7 +115,7 @@ namespace AstcTextureOptimizer.Editor
             result.AssetPath = scope.Path;
             if (!scope.IsInScope)
             {
-                SetNotApplicable(result, "対象範囲外: " + scope.Describe());
+                SetNotApplicable(result, Loc.Text("対象範囲外: ", "Out of scope: ") + scope.Describe());
                 return false;
             }
 
@@ -123,7 +123,7 @@ namespace AstcTextureOptimizer.Editor
             if (!environment.CanAnalyze)
             {
                 result.Status = OptimizationStatus.Failed;
-                result.Reason = "解析できない環境: " + string.Join(" / ", environment.Problems);
+                result.Reason = Loc.Text("解析できない環境: ", "Cannot analyze in this environment: ") + LocText.Join(" / ", environment.ProblemTexts);
                 return false;
             }
 
@@ -159,7 +159,9 @@ namespace AstcTextureOptimizer.Editor
             if (!cache.TryRestoreCurrent(result, metricCutoffs))
             {
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "まだ解析していない（または画像・設定が変わった）。「選択した素材を解析」で測ると判定できる";
+                result.Reason = Loc.Text(
+                    "まだ解析していない（または画像・設定が変わった）。「選択した素材を解析」で測ると判定できる",
+                    "Not analyzed yet (or the image or settings have changed). Measure with \"Analyze selected\" to judge");
                 yield break;
             }
 
@@ -179,7 +181,7 @@ namespace AstcTextureOptimizer.Editor
 
         private static ICandidateEvaluator CreateNoInnerEvaluator()
         {
-            throw new InvalidOperationException("再判定では候補を評価しない。");
+            throw new InvalidOperationException(Loc.T("再判定では候補を評価しない。", "Candidates are not evaluated when re-judging."));
         }
 
         private static IQualityPolicy CreatePolicy(TextureUsage usage, IReadOnlyList<double> knownCutoffs)
@@ -351,7 +353,9 @@ namespace AstcTextureOptimizer.Editor
             if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, current.IsSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters))
             {
                 result.Status = OptimizationStatus.ReviewRequired;
-                result.Reason = "参照（非圧縮）と現行で寸法・mip・色空間が一致しない";
+                result.Reason = Loc.Text(
+                    "参照（非圧縮）と現行で寸法・mip・色空間が一致しない",
+                    "The dimensions, mip or color space of the reference (uncompressed) and the current settings do not match");
                 return false;
             }
 
@@ -377,11 +381,13 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!session.HasReference)
             {
-                Report(settings, result.AssetPath, "非圧縮参照のインポート");
+                Report(settings, result.AssetPath, Loc.T("非圧縮参照のインポート", "Importing the uncompressed reference"));
                 bool isPrepared = session.TryPrepareReference(result.Width, result.Height, result.MipCount, isSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters);
                 if (!isPrepared || session.Reference.Usage != result.Usage)
                 {
-                    throw new InvalidOperationException("保存済みの現行の結果と参照（非圧縮）の寸法・色空間・用途が一致しない");
+                    throw new InvalidOperationException(Loc.T(
+                        "保存済みの現行の結果と参照（非圧縮）の寸法・色空間・用途が一致しない",
+                        "The dimensions, color space or usage of the saved current result and the reference (uncompressed) do not match"));
                 }
             }
 
@@ -424,11 +430,11 @@ namespace AstcTextureOptimizer.Editor
 
         private static void SetNonAstcCurrent(OptimizationResult result, string effectiveFormat)
         {
-            SetNotApplicable(result, $"現行の Android 実効形式が ASTC LDR ではない（{effectiveFormat}）");
+            SetNotApplicable(result, Loc.Text($"現行の Android 実効形式が ASTC LDR ではない（{effectiveFormat}）", $"The current effective Android format is not ASTC LDR ({effectiveFormat})"));
             result.CurrentFormat = effectiveFormat;
         }
 
-        private static void SetNotApplicable(OptimizationResult result, string reason)
+        private static void SetNotApplicable(OptimizationResult result, LocText reason)
         {
             result.Status = OptimizationStatus.NotApplicable;
             result.Usage = TextureUsage.NotApplicable;
@@ -469,7 +475,7 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>再判定用: 保存済みの測定値だけを返し、無ければ Missing（未評価）を返す評価器。</summary>
         private sealed class CacheOnlyEvaluator : ICandidateEvaluator
         {
-            private const string MissingReason = "測定値が保存されていない（Analyze で評価が必要）";
+            private static readonly LocText MissingReason = Loc.Text("測定値が保存されていない（Analyze で評価が必要）", "No saved measurements (evaluate with \"Analyze selected\")");
 
             private readonly CachedCandidateEvaluator _cached;
             private readonly TextureUsage _usage;

@@ -14,10 +14,10 @@ namespace AstcTextureOptimizer.Editor
     public sealed class PolicyVerdict
     {
         public PolicyOutcome Outcome = PolicyOutcome.Pass;
-        public List<string> Reasons = new List<string>();
-        public List<string> Warnings = new List<string>();
+        public List<LocText> Reasons = new List<LocText>();
+        public List<LocText> Warnings = new List<LocText>();
 
-        public void Fail(string reason)
+        public void Fail(LocText reason)
         {
             Reasons.Add(reason);
             if (Outcome == PolicyOutcome.Pass)
@@ -27,7 +27,7 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>判定不能は不合格より優先しない（不合格が確定していれば不合格のまま）。</summary>
-        public void MarkUndeterminable(string reason)
+        public void MarkUndeterminable(LocText reason)
         {
             Reasons.Add(reason);
             if (Outcome == PolicyOutcome.Pass)

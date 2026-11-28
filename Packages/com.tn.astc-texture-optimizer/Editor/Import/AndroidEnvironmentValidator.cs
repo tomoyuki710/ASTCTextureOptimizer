@@ -1,4 +1,5 @@
 using System.Collections.Generic;
+using System.Linq;
 using System.Text;
 using UnityEditor;
 using UnityEditor.Build;
@@ -22,7 +23,7 @@ namespace AstcTextureOptimizer.Editor
             ColorSpace colorSpace,
             NormalMapEncoding androidNormalMapEncoding,
             string androidTextureCompressionFormats,
-            IReadOnlyList<string> problems)
+            IReadOnlyList<LocText> problems)
         {
             UnityVersion = unityVersion;
             ActiveBuildTarget = activeBuildTarget;
@@ -33,10 +34,10 @@ namespace AstcTextureOptimizer.Editor
             ColorSpace = colorSpace;
             AndroidNormalMapEncoding = androidNormalMapEncoding;
             AndroidTextureCompressionFormats = androidTextureCompressionFormats;
-            Problems = problems;
+            ProblemTexts = problems;
         }
 
-        public bool CanAnalyze => Problems.Count == 0;
+        public bool CanAnalyze => ProblemTexts.Count == 0;
 
         public string UnityVersion { get; }
 
@@ -57,8 +58,11 @@ namespace AstcTextureOptimizer.Editor
 
         public string AndroidTextureCompressionFormats { get; }
 
-        /// <summary>解析を拒否する理由（空なら解析可能）。</summary>
-        public IReadOnlyList<string> Problems { get; }
+        /// <summary>解析を拒否する理由（空なら解析可能）。解析の結果の理由に残すときはこちらを使う。</summary>
+        public IReadOnlyList<LocText> ProblemTexts { get; }
+
+        /// <summary>解析を拒否する理由の、今の言語の文字列（その場で表示する用）。</summary>
+        public IReadOnlyList<string> Problems => ProblemTexts.Select(problem => problem.ToString()).ToList();
 
         public string Describe()
         {
@@ -74,7 +78,7 @@ namespace AstcTextureOptimizer.Editor
             builder.AppendLine($"Android texture compression formats: {AndroidTextureCompressionFormats}");
             foreach (string problem in Problems)
             {
-                builder.AppendLine($"問題: {problem}");
+                builder.AppendLine(Loc.T($"問題: {problem}", $"Problem: {problem}"));
             }
 
             return builder.ToString();
@@ -85,26 +89,30 @@ namespace AstcTextureOptimizer.Editor
     {
         public static AndroidEnvironmentReport Validate()
         {
-            List<string> problems = new List<string>();
+            List<LocText> problems = new List<LocText>();
 
             BuildTarget activeTarget = EditorUserBuildSettings.activeBuildTarget;
             if (activeTarget != BuildTarget.Android)
             {
                 // Android 以外の Editor の Texture2D.format を Android 形式とみなさない（第5.2節）。
-                problems.Add($"Active build target が Android ではありません（現在: {activeTarget}）。プラットフォームの切替はユーザーが行ってください。");
+                problems.Add(Loc.Text(
+                    $"Active build target が Android ではありません（現在: {activeTarget}）。プラットフォームの切替はユーザーが行ってください。",
+                    $"Active build target is not Android (current: {activeTarget}). Please switch the platform yourself."));
             }
 
             bool isModuleInstalled = BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.Android, BuildTarget.Android);
             if (!isModuleInstalled)
             {
-                problems.Add("Android Build Support がインストールされていません。");
+                problems.Add(Loc.Text("Android Build Support がインストールされていません。", "Android Build Support is not installed."));
             }
 
             OverrideTextureCompression overrideCompression = EditorUserBuildSettings.overrideTextureCompression;
             if (overrideCompression != OverrideTextureCompression.NoOverride)
             {
                 // ForceFastCompressor / ForceUncompressed 等が有効な場合は解析を拒否し、勝手に解除しない。
-                problems.Add($"グローバルなテクスチャ圧縮 override が有効です（{overrideCompression}）。Build Settings で NoOverride に戻してから解析してください。");
+                problems.Add(Loc.Text(
+                    $"グローバルなテクスチャ圧縮 override が有効です（{overrideCompression}）。Build Settings で NoOverride に戻してから解析してください。",
+                    $"The global texture compression override is enabled ({overrideCompression}). Set it back to NoOverride in Build Settings before analysis."));
             }
 
             BuildProfile activeProfile = BuildProfile.GetActiveBuildProfile();

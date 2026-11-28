@@ -70,19 +70,21 @@ namespace AstcTextureOptimizer.Editor
         {
             if (AnalysisJobRunner.IsRunning)
             {
-                reason = "解析中は適用・元に戻すことはできません。";
+                reason = Loc.T("解析中は適用・元に戻すことはできません。", "Cannot apply or revert while analysis is running.");
                 return false;
             }
 
             if (EditorApplication.isPlayingOrWillChangePlaymode)
             {
-                reason = "Play Mode 中は適用・元に戻すことはできません。";
+                reason = Loc.T("Play Mode 中は適用・元に戻すことはできません。", "Cannot apply or revert in Play Mode.");
                 return false;
             }
 
             if (EditorApplication.isCompiling || EditorApplication.isUpdating)
             {
-                reason = "スクリプトのコンパイル中・アセットの更新中は適用・元に戻すことはできません。";
+                reason = Loc.T(
+                    "スクリプトのコンパイル中・アセットの更新中は適用・元に戻すことはできません。",
+                    "Cannot apply or revert while scripts are compiling or assets are updating.");
                 return false;
             }
 
@@ -114,7 +116,7 @@ namespace AstcTextureOptimizer.Editor
 
             if (!IsApplicable(result, allowQualityImprovement))
             {
-                return Skip(guid, result?.AssetPath, "適用できる推奨がありません。");
+                return Skip(guid, result?.AssetPath, Loc.T("適用できる推奨がありません。", "No recommendation to apply."));
             }
 
             if (!TryResolveWritable(guid, out string path, out string reason))
@@ -125,7 +127,7 @@ namespace AstcTextureOptimizer.Editor
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
             if (importer == null)
             {
-                return Skip(guid, path, "テクスチャの Import 設定を読めません。");
+                return Skip(guid, path, Loc.T("テクスチャの Import 設定を読めません。", "Cannot read the texture's Import settings."));
             }
 
             if (!IsUnchangedSinceAnalysis(result, path, importer, out reason))
@@ -137,7 +139,7 @@ namespace AstcTextureOptimizer.Editor
             Texture2D before = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             if (before == null)
             {
-                return Skip(guid, path, "テクスチャを読み込めません。");
+                return Skip(guid, path, Loc.T("テクスチャを読み込めません。", "Cannot load the texture."));
             }
 
             int width = before.width;
@@ -156,18 +158,30 @@ namespace AstcTextureOptimizer.Editor
             catch (Exception exception)
             {
                 string restoreNote = TryRestoreAfterFailure(guid, path, manifest);
-                return new ApplyReport(guid, path, ApplyOutcome.Failed, $"適用に失敗しました: {exception.Message}{restoreNote}");
+                return new ApplyReport(
+                    guid,
+                    path,
+                    ApplyOutcome.Failed,
+                    Loc.T($"適用に失敗しました: {exception.Message}{restoreNote}", $"Failed to apply: {exception.Message}{restoreNote}"));
             }
 
             if (!IsAppliedAsExpected(path, candidate, width, height, mipCount, out string mismatch))
             {
                 string restoreNote = TryRestoreAfterFailure(guid, path, manifest);
-                return new ApplyReport(guid, path, ApplyOutcome.Failed, $"適用後の確認で想定と違いました（{mismatch}）。{restoreNote}");
+                return new ApplyReport(
+                    guid,
+                    path,
+                    ApplyOutcome.Failed,
+                    Loc.T($"適用後の確認で想定と違いました（{mismatch}）。{restoreNote}", $"The check after applying found unexpected results ({mismatch}).{restoreNote}"));
             }
 
             manifest.appliedMetaSha256 = ComputeMetaSha256(path);
             _store.Save(manifest);
-            return new ApplyReport(guid, path, ApplyOutcome.Applied, $"{candidate.Format.Name}（画質優先）を適用しました。");
+            return new ApplyReport(
+                guid,
+                path,
+                ApplyOutcome.Applied,
+                Loc.T($"{candidate.Format.Name}（画質優先）を適用しました。", $"Applied {candidate.Format.Name} (quality first)."));
         }
 
         /// <summary>適用前の設定に戻す。</summary>
@@ -181,7 +195,12 @@ namespace AstcTextureOptimizer.Editor
 
             if (!_store.TryLoad(guid, out ApplyManifest manifest))
             {
-                return Skip(guid, null, "元に戻すための記録がありません（Library を消した場合などは、Git などで戻してください）。");
+                return Skip(
+                    guid,
+                    null,
+                    Loc.T(
+                        "元に戻すための記録がありません（Library を消した場合などは、Git などで戻してください）。",
+                        "No record to revert from (if the Library folder was deleted, revert with Git or similar)."));
             }
 
             if (!TryResolveWritable(guid, out string path, out string reason))
@@ -192,18 +211,30 @@ namespace AstcTextureOptimizer.Editor
             bool isChangedAfterApply = manifest.appliedMetaSha256 != null && ComputeMetaSha256(path) != manifest.appliedMetaSha256;
             if (isChangedAfterApply && !force)
             {
-                return new ApplyReport(guid, path, ApplyOutcome.Conflict, "適用の後に Import 設定が変更されています。元に戻すと、その変更のうち Android の設定も元に戻ります。");
+                return new ApplyReport(
+                    guid,
+                    path,
+                    ApplyOutcome.Conflict,
+                    Loc.T(
+                        "適用の後に Import 設定が変更されています。元に戻すと、その変更のうち Android の設定も元に戻ります。",
+                        "The Import settings were changed after applying. Reverting also reverts the Android part of those changes."));
             }
 
             if (!TryRestoreSettings(path, manifest, out string error))
             {
-                return new ApplyReport(guid, path, ApplyOutcome.Failed, "元に戻せませんでした: " + error);
+                return new ApplyReport(guid, path, ApplyOutcome.Failed, Loc.T("元に戻せませんでした: ", "Could not revert: ") + error);
             }
 
             bool isIdentical = ComputeMetaSha256(path) == manifest.originalMetaSha256;
             _store.Delete(guid);
-            string note = isIdentical ? string.Empty : "（Android 以外の設定の変更は残っています）";
-            return new ApplyReport(guid, path, ApplyOutcome.Restored, $"{manifest.originalFormat ?? "元の設定"} に戻しました{note}。");
+            string note = isIdentical ? string.Empty : Loc.T("（Android 以外の設定の変更は残っています）", " (changes to non-Android settings remain)");
+            return new ApplyReport(
+                guid,
+                path,
+                ApplyOutcome.Restored,
+                Loc.T(
+                    $"{manifest.originalFormat ?? "元の設定"} に戻しました{note}。",
+                    $"Reverted to {manifest.originalFormat ?? "the original settings"}{note}."));
         }
 
         public static string ComputeMetaSha256(string assetPath)
@@ -259,21 +290,25 @@ namespace AstcTextureOptimizer.Editor
             bool hasAnalysisRecord = !string.IsNullOrEmpty(result.SourceFingerprint) && !string.IsNullOrEmpty(result.CurrentSignature);
             if (!hasAnalysisRecord)
             {
-                reason = "解析の記録がないため適用できません。解析し直してください。";
+                reason = Loc.T("解析の記録がないため適用できません。解析し直してください。", "Cannot apply because there is no analysis record. Analyze again.");
                 return false;
             }
 
             AndroidEnvironmentReport environment = AndroidEnvironmentValidator.Validate();
             if (!environment.CanAnalyze)
             {
-                reason = "環境に問題があるため適用できません: " + string.Join(" / ", environment.Problems);
+                reason = Loc.T("環境に問題があるため適用できません: ", "Cannot apply because of environment problems: ") + string.Join(" / ", environment.Problems);
                 return false;
             }
 
             string fingerprint = CacheFingerprint.ComputeSourceFingerprint(
                 result.Guid, CacheFingerprint.ComputeFileSha256(path), importer, environment, MetricsParameters.CreateDefault());
             bool isSame = fingerprint == result.SourceFingerprint && CacheFingerprint.ComputeCurrentSignature(importer) == result.CurrentSignature;
-            reason = isSame ? null : "解析の後に画像か設定が変わったため適用できません。解析し直してください。";
+            reason = isSame
+                ? null
+                : Loc.T(
+                    "解析の後に画像か設定が変わったため適用できません。解析し直してください。",
+                    "Cannot apply because the image or settings changed after analysis. Analyze again.");
             return isSame;
         }
 
@@ -284,13 +319,15 @@ namespace AstcTextureOptimizer.Editor
             path = scope.Path;
             if (!scope.IsInScope)
             {
-                reason = "対象範囲外のため変更しません: " + scope.Describe();
+                reason = Loc.T("対象範囲外のため変更しません: ", "Not changed because it is out of scope: ") + scope.Describe();
                 return false;
             }
 
             if (IsReadOnly(path) || IsReadOnly(path + ".meta"))
             {
-                reason = "ファイルが読み取り専用のため変更しません（バージョン管理でロックされていないか確認してください）。";
+                reason = Loc.T(
+                    "ファイルが読み取り専用のため変更しません（バージョン管理でロックされていないか確認してください）。",
+                    "Not changed because the file is read-only (check that it is not locked by version control).");
                 return false;
             }
 
@@ -312,28 +349,30 @@ namespace AstcTextureOptimizer.Editor
             List<string> problems = new List<string>();
             if (android == null || !android.overridden || android.format != candidate.Format.ImporterFormat)
             {
-                problems.Add("Android の設定が適用した値になっていない");
+                problems.Add(Loc.T("Android の設定が適用した値になっていない", "the Android settings do not have the applied values"));
             }
 
             if (texture == null)
             {
-                problems.Add("テクスチャを読み込めない");
+                problems.Add(Loc.T("テクスチャを読み込めない", "cannot load the texture"));
             }
             else
             {
                 bool isFormat = AstcBlockFormat.TryFromTextureFormat(texture.format, out AstcBlockFormat format) && format.Equals(candidate.Format);
                 if (!isFormat)
                 {
-                    problems.Add($"実効の形式が {texture.format}");
+                    problems.Add(Loc.T($"実効の形式が {texture.format}", $"the effective format is {texture.format}"));
                 }
 
                 if (texture.width != width || texture.height != height || texture.mipmapCount != mipCount)
                 {
-                    problems.Add($"寸法・mip 数が変わった（{width}x{height}・{mipCount} → {texture.width}x{texture.height}・{texture.mipmapCount}）");
+                    problems.Add(Loc.T(
+                        $"寸法・mip 数が変わった（{width}x{height}・{mipCount} → {texture.width}x{texture.height}・{texture.mipmapCount}）",
+                        $"the size or mip count changed ({width}x{height}, {mipCount} -> {texture.width}x{texture.height}, {texture.mipmapCount})"));
                 }
             }
 
-            mismatch = string.Join("、", problems);
+            mismatch = string.Join(Loc.T("、", ", "), problems);
             return problems.Count == 0;
         }
 
@@ -341,11 +380,13 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!TryRestoreSettings(path, manifest, out string error))
             {
-                return $" 元に戻すことにも失敗しました（{error}）。記録が残っているので、後で「元に戻す」を試してください。";
+                return Loc.T(
+                    $" 元に戻すことにも失敗しました（{error}）。記録が残っているので、後で「元に戻す」を試してください。",
+                    $" Reverting also failed ({error}). The record is kept, so try \"Revert\" later.");
             }
 
             _store.Delete(guid);
-            return " 元の設定に戻しました。";
+            return Loc.T(" 元の設定に戻しました。", " Reverted to the original settings.");
         }
 
         /// <summary>記録した元の Android 設定をそのまま設定し直す（元のエントリが無かった場合だけ Clear）。</summary>
@@ -356,7 +397,7 @@ namespace AstcTextureOptimizer.Editor
                 TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
                 if (importer == null)
                 {
-                    error = "テクスチャの Import 設定を読めない";
+                    error = Loc.T("テクスチャの Import 設定を読めない", "cannot read the texture's Import settings");
                     return false;
                 }
 

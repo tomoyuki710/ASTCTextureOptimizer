@@ -42,7 +42,7 @@ namespace AstcTextureOptimizer.Editor
             TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
             if (importer == null)
             {
-                throw new InvalidOperationException($"TextureImporter を取得できない: {assetPath}");
+                throw new InvalidOperationException(Loc.T($"TextureImporter を取得できない: {assetPath}", $"Cannot get the TextureImporter: {assetPath}"));
             }
 
             string fileSha256 = CacheFingerprint.ComputeFileSha256(assetPath);
@@ -151,7 +151,9 @@ namespace AstcTextureOptimizer.Editor
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
                 // キャッシュは高速化のためのもの。保存できなくても解析結果はそのまま使う。
-                Debug.LogWarning($"[{nameof(TextureCacheSession)}] キャッシュを保存できませんでした: {File.guid} ({exception.Message})");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(TextureCacheSession)}] キャッシュを保存できませんでした: {File.guid} ({exception.Message})",
+                    $"[{nameof(TextureCacheSession)}] Could not save the cache: {File.guid} ({exception.Message})"));
             }
         }
     }

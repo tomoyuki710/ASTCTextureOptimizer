@@ -85,7 +85,7 @@ namespace AstcTextureOptimizer.Editor
 
         internal static void InterruptForBuild()
         {
-            Interrupt("ビルドのため中断");
+            Interrupt(Loc.Text("ビルドのため中断", "Interrupted for a build"));
         }
 
         private static bool CanStart()
@@ -132,7 +132,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 // テクスチャ単位の例外は結果に記録される。ここに来るのはジョブ自体の不具合なので、中断して記録する。
                 Debug.LogException(exception);
-                _current.Interrupt("内部エラーのため中断: " + exception.Message);
+                _current.Interrupt(Loc.Text("内部エラーのため中断: ", "Interrupted due to an internal error: ") + exception.Message);
             }
 
             ReportProgress(_current);
@@ -144,7 +144,7 @@ namespace AstcTextureOptimizer.Editor
             FinishProgress(mayReloadNext);
         }
 
-        private static void Interrupt(string reason)
+        private static void Interrupt(LocText reason)
         {
             if (!IsRunning)
             {
@@ -168,20 +168,20 @@ namespace AstcTextureOptimizer.Editor
 
         private static void OnBeforeAssemblyReload()
         {
-            Interrupt("スクリプトの再読み込み（domain reload）のため中断");
+            Interrupt(Loc.Text("スクリプトの再読み込み（domain reload）のため中断", "Interrupted for a script reload (domain reload)"));
         }
 
         private static void OnPlayModeStateChanged(PlayModeStateChange change)
         {
             if (change == PlayModeStateChange.ExitingEditMode)
             {
-                Interrupt("Play Mode に入るため中断");
+                Interrupt(Loc.Text("Play Mode に入るため中断", "Interrupted to enter Play Mode"));
             }
         }
 
         private static void OnQuitting()
         {
-            Interrupt("Editor の終了のため中断");
+            Interrupt(Loc.Text("Editor の終了のため中断", "Interrupted because the Editor is closing"));
         }
 
         /// <summary>
@@ -195,7 +195,7 @@ namespace AstcTextureOptimizer.Editor
             if (isStale && !IsRunning)
             {
                 state.status = AnalysisJobStatus.Interrupted;
-                state.reason = "Editor の終了・異常終了などで中断された（自動では再開しない）";
+                state.SetReason(Loc.Text("Editor の終了・異常終了などで中断された（自動では再開しない）", "Interrupted because the Editor was closed or crashed (not resumed automatically)"));
                 StateStore.Save(state);
             }
 
@@ -205,7 +205,9 @@ namespace AstcTextureOptimizer.Editor
                 int deletedCount = TemporaryTextureWorkspace.CleanupStaleSessions();
                 if (deletedCount > 0)
                 {
-                    Debug.Log($"[{nameof(AnalysisJobRunner)}] 古い一時作業領域を {deletedCount} 件削除しました。");
+                    Debug.Log(Loc.T(
+                        $"[{nameof(AnalysisJobRunner)}] 古い一時作業領域を {deletedCount} 件削除しました。",
+                        $"[{nameof(AnalysisJobRunner)}] Deleted {deletedCount} old temporary workspaces."));
                 }
             }
         }
@@ -213,7 +215,10 @@ namespace AstcTextureOptimizer.Editor
         private static void StartProgress(AnalysisJob job)
         {
             FinishProgress();
-            _progressId = Progress.Start("ASTC Texture Optimizer: 解析", $"0 / {job.TotalCount} 件", Progress.Options.None);
+            _progressId = Progress.Start(
+                Loc.T("ASTC Texture Optimizer: 解析", "ASTC Texture Optimizer: Analysis"),
+                Loc.T($"0 / {job.TotalCount} 件", $"0 / {job.TotalCount} textures"),
+                Progress.Options.None);
             SessionState.SetInt(ProgressIdKey, _progressId);
             Progress.RegisterCancelCallback(_progressId, OnProgressCancelRequested);
         }
@@ -232,7 +237,10 @@ namespace AstcTextureOptimizer.Editor
             }
 
             string current = job.CurrentAssetPath != null ? $" / {job.CurrentAssetPath}" : string.Empty;
-            Progress.Report(_progressId, job.Progress, $"{job.ProcessedCount} / {job.TotalCount} 件{current}");
+            Progress.Report(
+                _progressId,
+                job.Progress,
+                Loc.T($"{job.ProcessedCount} / {job.TotalCount} 件{current}", $"{job.ProcessedCount} / {job.TotalCount} textures{current}"));
             Progress.SetStepLabel(_progressId, job.CurrentStage ?? string.Empty);
             double? remaining = job.EstimateRemainingSeconds();
             if (remaining.HasValue)

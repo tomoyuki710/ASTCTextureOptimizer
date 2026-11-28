@@ -7,7 +7,7 @@ namespace AstcTextureOptimizer.Editor
 {
     public readonly struct UsageClassification
     {
-        public UsageClassification(TextureUsage usage, string reason)
+        public UsageClassification(TextureUsage usage, LocText reason)
         {
             Usage = usage;
             Reason = reason;
@@ -16,7 +16,7 @@ namespace AstcTextureOptimizer.Editor
         public TextureUsage Usage { get; }
 
         /// <summary>対象外の理由（対象なら null）。</summary>
-        public string Reason { get; }
+        public LocText Reason { get; }
 
         public bool IsApplicable => Usage != TextureUsage.NotApplicable;
     }
@@ -43,12 +43,14 @@ namespace AstcTextureOptimizer.Editor
         {
             if (HdrExtensions.Contains(Path.GetExtension(snapshot.AssetPath)))
             {
-                return NotApplicable("HDR 画像（EXR/HDR）は、このツールでは扱わない");
+                return NotApplicable(Loc.Text("HDR 画像（EXR/HDR）は、このツールでは扱わない", "HDR images (EXR/HDR) are not handled by this tool"));
             }
 
             if (snapshot.TextureShape != TextureImporterShape.Texture2D)
             {
-                return NotApplicable($"Texture Shape が {snapshot.TextureShape} のテクスチャは、このツールでは扱わない（2D だけを扱う）");
+                return NotApplicable(Loc.Text(
+                    $"Texture Shape が {snapshot.TextureShape} のテクスチャは、このツールでは扱わない（2D だけを扱う）",
+                    $"Textures whose Texture Shape is {snapshot.TextureShape} are not handled by this tool (only 2D is handled)"));
             }
 
             switch (snapshot.TextureType)
@@ -58,18 +60,20 @@ namespace AstcTextureOptimizer.Editor
                 case TextureImporterType.NormalMap:
                     return IsNormalMapEnabled
                         ? new UsageClassification(TextureUsage.NormalMap, null)
-                        : NotApplicable("法線マップは、評価の確認が済んでいないため対象外");
+                        : NotApplicable(Loc.Text("法線マップは、評価の確認が済んでいないため対象外", "Normal maps are not applicable because their evaluation has not been verified yet"));
                 case TextureImporterType.Sprite:
-                    return NotApplicable("Texture Type が Sprite のテクスチャは、このツールでは扱わない");
+                    return NotApplicable(Loc.Text("Texture Type が Sprite のテクスチャは、このツールでは扱わない", "Textures whose Texture Type is Sprite are not handled by this tool"));
                 default:
-                    return NotApplicable($"Texture Type が {snapshot.TextureType} のテクスチャは、このツールでは扱わない");
+                    return NotApplicable(Loc.Text(
+                        $"Texture Type が {snapshot.TextureType} のテクスチャは、このツールでは扱わない",
+                        $"Textures whose Texture Type is {snapshot.TextureType} are not handled by this tool"));
             }
 
             if (!snapshot.IsSrgb)
             {
                 return IsLinearDataEnabled
                     ? new UsageClassification(TextureUsage.LinearData, null)
-                    : NotApplicable("データ用テクスチャ（sRGB オフ）は、評価の確認が済んでいないため対象外");
+                    : NotApplicable(Loc.Text("データ用テクスチャ（sRGB オフ）は、評価の確認が済んでいないため対象外", "Data textures (sRGB off) are not applicable because their evaluation has not been verified yet"));
             }
 
             return new UsageClassification(TextureUsage.Color, null);
@@ -104,7 +108,7 @@ namespace AstcTextureOptimizer.Editor
             return TextureUsage.Color;
         }
 
-        private static UsageClassification NotApplicable(string reason)
+        private static UsageClassification NotApplicable(LocText reason)
         {
             return new UsageClassification(TextureUsage.NotApplicable, reason);
         }

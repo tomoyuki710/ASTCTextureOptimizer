@@ -32,7 +32,8 @@ namespace AstcTextureOptimizer.Editor
                 actualValues.TryGetValue(path, out string actualValue);
                 if (!string.Equals(expectedValue, actualValue, StringComparison.Ordinal))
                 {
-                    differences.Add($"{path}: '{expectedValue ?? "(なし)"}' -> '{actualValue ?? "(なし)"}'");
+                    string none = Loc.T("(なし)", "(none)");
+                    differences.Add($"{path}: '{expectedValue ?? none}' -> '{actualValue ?? none}'");
                 }
             }
 

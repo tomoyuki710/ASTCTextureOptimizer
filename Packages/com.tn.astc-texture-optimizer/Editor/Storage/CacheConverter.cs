@@ -11,7 +11,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (metrics.Status != CandidateEvaluationStatus.Evaluated)
             {
-                throw new ArgumentException("評価に失敗した候補は保存しない。", nameof(metrics));
+                throw new ArgumentException(Loc.T("評価に失敗した候補は保存しない。", "Candidates whose evaluation failed are not saved."), nameof(metrics));
             }
 
             CacheCandidate entry = new CacheCandidate

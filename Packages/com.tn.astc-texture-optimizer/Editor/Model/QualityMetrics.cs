@@ -163,7 +163,7 @@ namespace AstcTextureOptimizer.Editor
         public CompressionCandidate Candidate;
         public long PayloadBytes;
         public CandidateEvaluationStatus Status;
-        public string FailureReason;
+        public LocText FailureReason;
         public TextureUsage Usage;
 
         /// <summary>Color 用途の mip 別指標。</summary>
@@ -196,7 +196,7 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        public static CandidateMetrics CreateFailed(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, string reason)
+        public static CandidateMetrics CreateFailed(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, LocText reason)
         {
             return new CandidateMetrics
             {
@@ -209,7 +209,7 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>保存済みの測定値が無い候補（再判定で使用）。理由は FailureReason に入れる。</summary>
-        public static CandidateMetrics CreateMissing(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, string reason)
+        public static CandidateMetrics CreateMissing(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, LocText reason)
         {
             return new CandidateMetrics
             {

@@ -42,7 +42,7 @@ namespace AstcTextureOptimizer.Editor
             _usage = usage;
             if (!file.sources.Contains(source))
             {
-                throw new ArgumentException("source が file に含まれていない。", nameof(source));
+                throw new ArgumentException(Loc.T("source が file に含まれていない。", "source is not contained in file."), nameof(source));
             }
         }
 
@@ -113,7 +113,9 @@ namespace AstcTextureOptimizer.Editor
             catch (Exception exception) when (exception is IOException || exception is UnauthorizedAccessException)
             {
                 // キャッシュは高速化のためのもの。保存できなくても評価結果はそのまま使う。
-                Debug.LogWarning($"[{nameof(CachedCandidateEvaluator)}] キャッシュを保存できませんでした: {_file.guid} ({exception.Message})");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(CachedCandidateEvaluator)}] キャッシュを保存できませんでした: {_file.guid} ({exception.Message})",
+                    $"[{nameof(CachedCandidateEvaluator)}] Could not save the cache: {_file.guid} ({exception.Message})"));
             }
         }
     }

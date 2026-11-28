@@ -24,7 +24,22 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>「画質の基準」の選択肢（表示順）と、その表示名。enum の値は変えずに日本語で見せる。</summary>
         private static readonly QualityProfileKind[] ProfileKinds = { QualityProfileKind.Strict, QualityProfileKind.Standard, QualityProfileKind.Loose };
 
-        private static readonly string[] ProfileNames = { "厳しめ（画質優先）", "標準", "緩め（容量優先）" };
+        private static string[] ProfileNames => new[]
+        {
+            Loc.T("厳しめ（画質優先）", "Strict (quality first)"),
+            Loc.T("標準", "Standard"),
+            Loc.T("緩め（容量優先）", "Loose (size first)"),
+        };
+
+        /// <summary>表示の言語の選択肢（表示順）。</summary>
+        private static readonly UiLanguage[] LanguageKinds = { UiLanguage.Auto, UiLanguage.Japanese, UiLanguage.English };
+
+        private static string[] LanguageNames => new[] { Loc.T("自動（OS の言語）", "Auto (OS language)"), "日本語", "English" };
+
+        private const float LanguagePopupWidth = 150f;
+
+        /// <summary>英語のときに、固定幅の欄へ文言の幅に足す余白。</summary>
+        private const float FixedWidthMargin = 8f;
 
         private static readonly IReadOnlyList<OptimizationResult> NoResults = Array.Empty<OptimizationResult>();
 
@@ -53,8 +68,11 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>キャッシュの件数と容量（開いたとき・ジョブが変わったとき・削除の後だけ数え直す）。</summary>
         private CacheStatistics _cacheStatistics;
 
-        private const string ApplyRecordTooltip = "元に戻すための記録は、プロジェクトの Library フォルダに保存します。"
-            + "Library を消すと、このツールからは元に戻せません（Git などで戻してください）。";
+        private static string ApplyRecordTooltip => Loc.T(
+            "元に戻すための記録は、プロジェクトの Library フォルダに保存します。"
+            + "Library を消すと、このツールからは元に戻せません（Git などで戻してください）。",
+            "The records used to revert are saved in the project's Library folder. "
+            + "If Library is deleted, this tool can no longer revert (use Git or similar to restore).");
 
         private readonly TextureSettingsApplier _applier = new TextureSettingsApplier(new ApplyManifestStore());
 
@@ -83,6 +101,7 @@ namespace AstcTextureOptimizer.Editor
             _environment = AndroidEnvironmentValidator.Validate();
             _lastState = AnalysisJobRunner.LoadLastState();
             AnalysisJobRunner.Changed += OnJobChanged;
+            Loc.Changed += OnLanguageChanged;
             RefreshCacheStatistics();
             RefreshApplied();
             RefreshSelectionTargets();
@@ -98,6 +117,7 @@ namespace AstcTextureOptimizer.Editor
         private void OnDisable()
         {
             AnalysisJobRunner.Changed -= OnJobChanged;
+            Loc.Changed -= OnLanguageChanged;
         }
 
         private static IReadOnlyList<OptimizationResult> Results => AnalysisJobRunner.Current?.Results ?? NoResults;
@@ -124,6 +144,11 @@ namespace AstcTextureOptimizer.Editor
                 RefreshSelectionTargetsIfDirty();
             }
 
+            Repaint();
+        }
+
+        private void OnLanguageChanged()
+        {
             Repaint();
         }
 
@@ -205,14 +230,17 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            string kind = _lastState.status == AnalysisJobStatus.Cancelled ? "キャンセル" : "中断";
+            string kind = _lastState.status == AnalysisJobStatus.Cancelled ? Loc.T("キャンセル", "cancelled") : Loc.T("中断", "interrupted");
             EditorGUILayout.HelpBox(
-                $"前回の解析は{kind}されています: {_lastState.reason}\n"
-                + $"処理済み {_lastState.processedCount} / {_lastState.guids.Count} 件。Resume で、評価済みの候補を再利用して続きを処理します。",
+                Loc.T(
+                    $"前回の解析は{kind}されています: {_lastState.GetReason()}\n"
+                    + $"処理済み {_lastState.processedCount} / {_lastState.guids.Count} 件。Resume で、評価済みの候補を再利用して続きを処理します。",
+                    $"The previous analysis was {kind}: {_lastState.GetReason()}\n"
+                    + $"Processed {_lastState.processedCount} / {_lastState.guids.Count} items. Resume continues the rest, reusing the candidates already evaluated."),
                 MessageType.Warning);
             using (new EditorGUI.DisabledScope(!CanAnalyze()))
             {
-                if (GUILayout.Button("Resume（続きから解析）"))
+                if (GUILayout.Button(Loc.T("Resume（続きから解析）", "Resume (continue analysis)")))
                 {
                     OnResumeClicked();
                 }
@@ -223,25 +251,31 @@ namespace AstcTextureOptimizer.Editor
         {
             Rect bar = GUILayoutUtility.GetRect(18f, 18f, "TextField");
             bool isRejudge = job.Mode == AnalysisJobMode.Rejudge;
-            string action = isRejudge ? "再判定中" : "解析中";
-            EditorGUI.ProgressBar(bar, job.Progress, $"{action} {job.Progress * 100f:0}%（{job.ProcessedCount} / {job.TotalCount} 件を処理済み）");
+            string action = isRejudge ? Loc.T("再判定中", "Re-judging") : Loc.T("解析中", "Analyzing");
+            EditorGUI.ProgressBar(bar, job.Progress, Loc.T(
+                $"{action} {job.Progress * 100f:0}%（{job.ProcessedCount} / {job.TotalCount} 件を処理済み）",
+                $"{action} {job.Progress * 100f:0}% ({job.ProcessedCount} / {job.TotalCount} processed)"));
             string counts = isRejudge
-                ? $"判定 {job.CachedCount} / 未解析 {job.NotAnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount}"
-                : $"キャッシュ再利用 {job.CachedCount} / 今回解析 {job.AnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount} / 中断 {job.InterruptedCount}";
+                ? Loc.T(
+                    $"判定 {job.CachedCount} / 未解析 {job.NotAnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount}",
+                    $"Judged {job.CachedCount} / Not analyzed {job.NotAnalyzedCount} / Failed {job.FailedCount} / Skipped {job.SkippedCount}")
+                : Loc.T(
+                    $"キャッシュ再利用 {job.CachedCount} / 今回解析 {job.AnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount} / 中断 {job.InterruptedCount}",
+                    $"Cache reused {job.CachedCount} / Analyzed this run {job.AnalyzedCount} / Failed {job.FailedCount} / Skipped {job.SkippedCount} / Interrupted {job.InterruptedCount}");
             EditorGUILayout.LabelField(counts, EditorStyles.miniLabel);
 
             string path = job.CurrentAssetPath ?? "-";
-            string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? ComparisonLabels.GetUsageName(job.CurrentUsage.Value) : "判定前";
-            EditorGUILayout.LabelField(new GUIContent($"現在: {path}（{usage}）", path), EditorStyles.miniLabel);
-            EditorGUILayout.LabelField($"処理: {job.CurrentStage ?? "-"}{DescribeCandidate(job)}", EditorStyles.miniLabel);
+            string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? ComparisonLabels.GetUsageName(job.CurrentUsage.Value) : Loc.T("判定前", "Not classified yet");
+            EditorGUILayout.LabelField(new GUIContent(Loc.T($"現在: {path}（{usage}）", $"Current file: {path} ({usage})"), path), EditorStyles.miniLabel);
+            EditorGUILayout.LabelField(Loc.T($"処理: {job.CurrentStage ?? "-"}{DescribeCandidate(job)}", $"Step: {job.CurrentStage ?? "-"}{DescribeCandidate(job)}"), EditorStyles.miniLabel);
 
             double? remaining = job.EstimateRemainingSeconds();
-            string eta = remaining.HasValue ? "推定 " + TimeSpan.FromSeconds(remaining.Value).ToString(TimeFormat) : "計算中";
-            EditorGUILayout.LabelField($"経過 {job.Elapsed.ToString(TimeFormat)} / 残り {eta}", EditorStyles.miniLabel);
+            string eta = remaining.HasValue ? Loc.T("推定 ", "est. ") + TimeSpan.FromSeconds(remaining.Value).ToString(TimeFormat) : Loc.T("計算中", "calculating");
+            EditorGUILayout.LabelField(Loc.T($"経過 {job.Elapsed.ToString(TimeFormat)} / 残り {eta}", $"Elapsed {job.Elapsed.ToString(TimeFormat)} / Remaining {eta}"), EditorStyles.miniLabel);
 
             if (job.Status == AnalysisJobStatus.Cancelling)
             {
-                EditorGUILayout.HelpBox("キャンセル待機中（現在の処理の終了待ち）", MessageType.Info);
+                EditorGUILayout.HelpBox(Loc.T("キャンセル待機中（現在の処理の終了待ち）", "Cancelling (waiting for the current step to finish)"), MessageType.Info);
                 return;
             }
 
@@ -256,7 +290,11 @@ namespace AstcTextureOptimizer.Editor
         {
             AnalysisProgressInfo info = job.LastProgress;
             bool isCurrent = info != null && info.Candidate != null && info.AssetPath == job.CurrentAssetPath;
-            return isCurrent ? $" / 候補 {info.Candidate}（{info.CandidateIndex} / 上限 {info.CandidateLimit}）" : string.Empty;
+            return isCurrent
+                ? Loc.T(
+                    $" / 候補 {info.Candidate}（{info.CandidateIndex} / 上限 {info.CandidateLimit}）",
+                    $" / Candidate {info.Candidate} ({info.CandidateIndex} / max {info.CandidateLimit})")
+                : string.Empty;
         }
 
         private bool CanAnalyze()
@@ -278,25 +316,45 @@ namespace AstcTextureOptimizer.Editor
                 EditorGUILayout.HelpBox(problem, MessageType.Error);
             }
 
-            if (GUILayout.Button("環境を再確認", GUILayout.Width(100f)))
+            string label = Loc.T("環境を再確認", "Recheck environment");
+            if (GUILayout.Button(label, GUILayout.Width(GetFixedWidth(100f, GUI.skin.button, label))))
             {
                 OnRecheckClicked();
             }
+        }
+
+        /// <summary>
+        /// 幅を固定する欄の幅。日本語のときは決めた幅のまま（README の画像と合わせるため）。
+        /// 英語のときは、どの文言も切れない幅にする（決めた幅より狭くはしない）。
+        /// </summary>
+        private static float GetFixedWidth(float japaneseWidth, GUIStyle style, params string[] texts)
+        {
+            if (!Loc.IsEnglish)
+            {
+                return japaneseWidth;
+            }
+
+            float textWidth = texts.Max(text => style.CalcSize(new GUIContent(text)).x);
+            return Mathf.Max(japaneseWidth, textWidth + FixedWidthMargin);
         }
 
         private void DrawSettings()
         {
             // 圧縮 Quality の選択と Compare（全候補の評価）は当面出さず、常に Best の候補で通常の解析をする。
             // 実行中は基準を変えさせない（途中で基準が変わると、一覧の判定が混ざるため）。
+            EditorGUILayout.BeginHorizontal();
             using (new EditorGUI.DisabledScope(AnalysisJobRunner.IsRunning))
             {
                 int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
-                int selected = EditorGUILayout.Popup("画質の基準", profileIndex, ProfileNames);
+                int selected = EditorGUILayout.Popup(Loc.T("画質の基準", "Quality level"), profileIndex, ProfileNames);
                 if (selected != profileIndex)
                 {
                     OnProfileChanged(ProfileKinds[selected]);
                 }
             }
+
+            DrawLanguagePopup();
+            EditorGUILayout.EndHorizontal();
 
             DrawAnalyzeButton();
 
@@ -307,8 +365,33 @@ namespace AstcTextureOptimizer.Editor
 
             foreach (string excluded in _excluded.Take(10))
             {
-                EditorGUILayout.LabelField("除外: " + excluded, EditorStyles.miniLabel);
+                EditorGUILayout.LabelField(Loc.T("除外: ", "Excluded: ") + excluded, EditorStyles.miniLabel);
             }
+        }
+
+        /// <summary>表示の言語の選択欄（右上）。解析中でも切り替えられる（表示だけが変わる）。</summary>
+        private void DrawLanguagePopup()
+        {
+            // 何を選ぶ欄か分かるよう、左にラベルを付ける（ツールチップは、どちらの言語でも読めるよう両方で書く）。
+            const string tooltip = "ツールの表示の言語。自動は OS の言語に合わせます / The display language of this tool. Auto follows the OS language";
+            GUIContent label = new GUIContent(Loc.T("表示の言語", "Language"), tooltip);
+            float labelWidth = EditorStyles.label.CalcSize(label).x + 2f;
+            // 「画質の基準」と同じ EditorGUILayout で描き、上下の余白（高さの位置）をそろえる。
+            EditorGUILayout.LabelField(label, GUILayout.Width(labelWidth));
+
+            int languageIndex = Math.Max(0, Array.IndexOf(LanguageKinds, Loc.Setting));
+            GUIContent[] options = LanguageNames.Select(name => new GUIContent(name)).ToArray();
+            int selected = EditorGUILayout.Popup(languageIndex, options, GUILayout.Width(LanguagePopupWidth));
+            GUI.Label(GUILayoutUtility.GetLastRect(), new GUIContent(string.Empty, tooltip));
+            if (selected != languageIndex)
+            {
+                OnLanguageSelected(LanguageKinds[selected]);
+            }
+        }
+
+        private static void OnLanguageSelected(UiLanguage language)
+        {
+            Loc.Setting = language;
         }
 
         /// <summary>
@@ -323,8 +406,10 @@ namespace AstcTextureOptimizer.Editor
             bool canPress = CanAnalyze() && targetCount > 0;
             using (new EditorGUI.DisabledScope(!canPress))
             {
-                const string tooltip = "Project ウィンドウで選択しているテクスチャと、選択しているフォルダの下にあるテクスチャを解析します。";
-                if (GUILayout.Button(new GUIContent($"選択した素材を解析（{targetCount} 件）", tooltip)))
+                string tooltip = Loc.T(
+                    "Project ウィンドウで選択しているテクスチャと、選択しているフォルダの下にあるテクスチャを解析します。",
+                    "Analyzes the textures selected in the Project window and the textures under the selected folders.");
+                if (GUILayout.Button(new GUIContent(Loc.T($"選択した素材を解析（{targetCount} 件）", $"Analyze selected ({targetCount})"), tooltip)))
                 {
                     OnAnalyzeClicked();
                 }
@@ -333,15 +418,19 @@ namespace AstcTextureOptimizer.Editor
             if (excludedCount > 0)
             {
                 string list = string.Join("\n", _selectionTargets.Excluded.Take(10));
-                string more = excludedCount > 10 ? $"\nほか {excludedCount - 10} 件" : string.Empty;
-                EditorGUILayout.LabelField(new GUIContent($"除外 {excludedCount} 件", list + more), EditorStyles.miniLabel, GUILayout.Width(80f));
+                string more = excludedCount > 10 ? Loc.T($"\nほか {excludedCount - 10} 件", $"\nand {excludedCount - 10} more") : string.Empty;
+                string label = Loc.T($"除外 {excludedCount} 件", $"Excluded: {excludedCount}");
+                float width = GetFixedWidth(80f, EditorStyles.miniLabel, label);
+                EditorGUILayout.LabelField(new GUIContent(label, list + more), EditorStyles.miniLabel, GUILayout.Width(width));
             }
 
             EditorGUILayout.EndHorizontal();
 
             if (targetCount == 0)
             {
-                EditorGUILayout.LabelField("Project ウィンドウで、Assets/ 配下のテクスチャかフォルダを選択すると解析できます。", EditorStyles.miniLabel);
+                EditorGUILayout.LabelField(
+                    Loc.T("Project ウィンドウで、Assets/ 配下のテクスチャかフォルダを選択すると解析できます。", "Select textures or folders under Assets/ in the Project window to analyze them."),
+                    EditorStyles.miniLabel);
             }
         }
 
@@ -349,14 +438,20 @@ namespace AstcTextureOptimizer.Editor
         private void DrawCache()
         {
             EditorGUILayout.BeginHorizontal();
-            string text = $"キャッシュ: {_cacheStatistics.FileCount} 件 / {_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB";
-            const string tooltip = "解析で測った値の保存先（プロジェクトの Library フォルダ）。画像は保存しない。"
-                + "Library を消すとキャッシュも消え、次の解析で測り直す。";
+            string text = Loc.T(
+                $"キャッシュ: {_cacheStatistics.FileCount} 件 / {_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB",
+                $"Cache: {_cacheStatistics.FileCount} items / {_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB");
+            string tooltip = Loc.T(
+                "解析で測った値の保存先（プロジェクトの Library フォルダ）。画像は保存しない。"
+                + "Library を消すとキャッシュも消え、次の解析で測り直す。",
+                "Where the values measured by analysis are saved (the project's Library folder). Images are not saved. "
+                + "Deleting Library also deletes the cache, and the next analysis measures again.");
             EditorGUILayout.LabelField(new GUIContent(text, tooltip), EditorStyles.miniLabel);
             bool canDelete = !AnalysisJobRunner.IsRunning && _cacheStatistics.FileCount > 0;
             using (new EditorGUI.DisabledScope(!canDelete))
             {
-                if (GUILayout.Button("キャッシュをすべて削除", GUILayout.Width(150f)))
+                string label = Loc.T("キャッシュをすべて削除", "Delete all cache");
+                if (GUILayout.Button(label, GUILayout.Width(GetFixedWidth(150f, GUI.skin.button, label))))
                 {
                     OnDeleteCacheClicked();
                 }
@@ -372,23 +467,26 @@ namespace AstcTextureOptimizer.Editor
 
         private void DeleteAllCache()
         {
-            string message = $"保存済みの測定値 {_cacheStatistics.FileCount} 件（{_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB）をすべて削除します。\n"
-                + "次に解析するときは、すべて測り直します（時間がかかります）。表示中の一覧はそのまま残ります。";
-            if (!EditorUtility.DisplayDialog("キャッシュをすべて削除", message, "削除する", "キャンセル"))
+            string message = Loc.T(
+                $"保存済みの測定値 {_cacheStatistics.FileCount} 件（{_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB）をすべて削除します。\n"
+                + "次に解析するときは、すべて測り直します（時間がかかります）。表示中の一覧はそのまま残ります。",
+                $"Deletes all {_cacheStatistics.FileCount} saved measurements ({_cacheStatistics.TotalBytes / BytesPerMiB:0.##} MiB).\n"
+                + "The next analysis measures everything again (this takes time). The list shown stays as it is.");
+            if (!EditorUtility.DisplayDialog(Loc.T("キャッシュをすべて削除", "Delete all cache"), message, Loc.T("削除する", "Delete"), Loc.T("キャンセル", "Cancel")))
             {
                 return;
             }
 
             if (AnalysisJobRunner.IsRunning)
             {
-                _message = "解析中はキャッシュを削除できません。";
+                _message = Loc.T("解析中はキャッシュを削除できません。", "The cache cannot be deleted during analysis.");
                 _isJobMessage = false;
                 return;
             }
 
             int deleted = new LocalCacheStore().DeleteAll();
             RefreshCacheStatistics();
-            _message = $"キャッシュを {deleted} 件削除しました。";
+            _message = Loc.T($"キャッシュを {deleted} 件削除しました。", $"Deleted {deleted} cache items.");
             _isJobMessage = false;
         }
 
@@ -420,8 +518,10 @@ namespace AstcTextureOptimizer.Editor
             bool isStarted = AnalysisJobRunner.TryStart(targets, search, QualityProfile.Create(_profile), AnalysisJobMode.Rejudge);
             int profileIndex = Math.Max(0, Array.IndexOf(ProfileKinds, _profile));
             _message = isStarted
-                ? $"画質の基準を「{ProfileNames[profileIndex]}」に変えたので、表示中の {targets.Count} 件を判定し直しています（保存済みの測定値だけを使います）。"
-                : "判定し直せません（Play Mode 中など）。";
+                ? Loc.T(
+                    $"画質の基準を「{ProfileNames[profileIndex]}」に変えたので、表示中の {targets.Count} 件を判定し直しています（保存済みの測定値だけを使います）。",
+                    $"The quality level was changed to \"{ProfileNames[profileIndex]}\", so the {targets.Count} items shown are being re-judged (using saved measurements only).")
+                : Loc.T("判定し直せません（Play Mode 中など）。", "Cannot re-judge (for example, during Play Mode).");
             _isJobMessage = isStarted;
         }
 
@@ -440,11 +540,15 @@ namespace AstcTextureOptimizer.Editor
             int improve = Results.Count(result => result.Status == OptimizationStatus.ImproveQuality);
             int notAnalyzed = Results.Count(result => result.Status == OptimizationStatus.NotAnalyzed);
             long increasedBytes = Results.Sum(result => result.IncreasedBytes);
-            string notAnalyzedText = notAnalyzed > 0 ? $" / 未解析 {notAnalyzed}" : string.Empty;
+            string notAnalyzedText = notAnalyzed > 0 ? Loc.T($" / 未解析 {notAnalyzed}", $" / Not analyzed {notAnalyzed}") : string.Empty;
             EditorGUILayout.LabelField(
-                $"解析 {Results.Count} 件 / 推奨 {recommended} / 画質改善 {improve} / 要確認 {review} / 対象外 {notApplicable}{notAnalyzedText} / "
-                + $"テクスチャのメモリ削減（推定）: {savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB） / "
-                + $"画質改善による容量の増加: +{increasedBytes / BytesPerMiB:0.###} MiB",
+                Loc.T(
+                    $"解析 {Results.Count} 件 / 推奨 {recommended} / 画質改善 {improve} / 要確認 {review} / 対象外 {notApplicable}{notAnalyzedText} / "
+                    + $"テクスチャのメモリ削減（推定）: {savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB） / "
+                    + $"画質改善による容量の増加: +{increasedBytes / BytesPerMiB:0.###} MiB",
+                    $"Analyzed {Results.Count} / Recommended {recommended} / Improve quality {improve} / Check needed {review} / Not applicable {notApplicable}{notAnalyzedText} / "
+                    + $"Texture memory saved (estimate): {savedBytes / BytesPerMiB:0.###} MiB (current size of recommended: {currentBytes / BytesPerMiB:0.###} MiB) / "
+                    + $"Size increase from quality improvements: +{increasedBytes / BytesPerMiB:0.###} MiB"),
                 EditorStyles.miniLabel);
         }
 
@@ -458,7 +562,8 @@ namespace AstcTextureOptimizer.Editor
                 bool canCompare = result.Width > 0 && result.Status != OptimizationStatus.NotApplicable;
                 using (new EditorGUI.DisabledScope(!canCompare))
                 {
-                    if (GUILayout.Button("比較", GUILayout.Width(44f)))
+                    string compareLabel = Loc.T("比較", "Compare");
+                    if (GUILayout.Button(compareLabel, GUILayout.Width(GetFixedWidth(44f, GUI.skin.button, compareLabel))))
                     {
                         OnCompareClicked(result);
                     }
@@ -467,7 +572,7 @@ namespace AstcTextureOptimizer.Editor
                 StatusBadge.DrawLayout(result.Status);
                 DrawRowAction(result, canModify);
                 string tooltip = DescribeWarnings(result);
-                string applied = _applied.TryGetValue(result.Guid, out string appliedFormat) ? $"【適用済み: {appliedFormat}】" : string.Empty;
+                string applied = _applied.TryGetValue(result.Guid, out string appliedFormat) ? Loc.T($"【適用済み: {appliedFormat}】", $"[Applied: {appliedFormat}] ") : string.Empty;
                 EditorGUILayout.LabelField(new GUIContent(applied + DescribeRow(result), tooltip), EditorStyles.miniLabel);
                 EditorGUILayout.EndHorizontal();
             }
@@ -478,7 +583,7 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>行に乗せたときの注意（平易な文だけ。開発用の Diagnostics は出さない）。</summary>
         private static string DescribeWarnings(OptimizationResult result)
         {
-            return result.Warnings.Count > 0 ? "注意:\n" + string.Join("\n", result.Warnings) : string.Empty;
+            return result.Warnings.Count > 0 ? Loc.T("注意:\n", "Warnings:\n") + string.Join("\n", result.Warnings) : string.Empty;
         }
 
         /// <summary>「推奨をまとめて適用」「適用したものをすべて元に戻す」（どちらも確認ダイアログ付き）。</summary>
@@ -496,7 +601,9 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.BeginHorizontal();
             using (new EditorGUI.DisabledScope(!canModify || targets.Count == 0))
             {
-                string label = $"推奨をまとめて適用（{targets.Count} 件・{saving / BytesPerMiB:0.##} MiB 削減）";
+                string label = Loc.T(
+                    $"推奨をまとめて適用（{targets.Count} 件・{saving / BytesPerMiB:0.##} MiB 削減）",
+                    $"Apply all recommended ({targets.Count}, saves {saving / BytesPerMiB:0.##} MiB)");
                 if (GUILayout.Button(new GUIContent(label, ApplyRecordTooltip + disabledNote)))
                 {
                     OnApplyAllClicked();
@@ -505,7 +612,8 @@ namespace AstcTextureOptimizer.Editor
 
             using (new EditorGUI.DisabledScope(!canModify || _applied.Count == 0))
             {
-                if (GUILayout.Button(new GUIContent($"適用したものをすべて元に戻す（{_applied.Count} 件）", ApplyRecordTooltip + disabledNote)))
+                string label = Loc.T($"適用したものをすべて元に戻す（{_applied.Count} 件）", $"Revert all applied ({_applied.Count})");
+                if (GUILayout.Button(new GUIContent(label, ApplyRecordTooltip + disabledNote)))
                 {
                     OnRestoreAllClicked();
                 }
@@ -518,11 +626,16 @@ namespace AstcTextureOptimizer.Editor
         private void DrawRowAction(OptimizationResult result, bool canModify)
         {
             bool isApplied = _applied.ContainsKey(result.Guid);
+            string restoreLabel = Loc.T("元に戻す", "Revert");
+            string applyLabel = Loc.T("適用", "Apply");
+
+            // 行ごとに幅が変わらないよう、どちらの文言も収まる幅にそろえる。
+            float width = GetFixedWidth(64f, GUI.skin.button, restoreLabel, applyLabel);
             using (new EditorGUI.DisabledScope(!canModify))
             {
                 if (isApplied)
                 {
-                    if (GUILayout.Button(new GUIContent("元に戻す", ApplyRecordTooltip), GUILayout.Width(64f)))
+                    if (GUILayout.Button(new GUIContent(restoreLabel, ApplyRecordTooltip), GUILayout.Width(width)))
                     {
                         OnRestoreClicked(result.Guid);
                     }
@@ -532,7 +645,7 @@ namespace AstcTextureOptimizer.Editor
 
                 using (new EditorGUI.DisabledScope(!TextureSettingsApplier.IsApplicable(result, true)))
                 {
-                    if (GUILayout.Button(new GUIContent("適用", ApplyRecordTooltip), GUILayout.Width(64f)))
+                    if (GUILayout.Button(new GUIContent(applyLabel, ApplyRecordTooltip), GUILayout.Width(width)))
                     {
                         OnApplyClicked(result);
                     }
@@ -584,10 +697,13 @@ namespace AstcTextureOptimizer.Editor
             if (result.Status == OptimizationStatus.ImproveQuality)
             {
                 string name = Path.GetFileName(result.AssetPath);
-                string message = $"{name} を {result.Recommended?.Format.Name}（画質優先）に変更します。\n"
-                    + $"画質は上がりますが、テクスチャのメモリが {result.IncreasedPercent:0.#}%（{result.IncreasedBytes / BytesPerMiB:0.##} MiB）増えます。\n\n"
+                string message = Loc.T(
+                        $"{name} を {result.Recommended?.Format.Name}（画質優先）に変更します。\n"
+                        + $"画質は上がりますが、テクスチャのメモリが {result.IncreasedPercent:0.#}%（{result.IncreasedBytes / BytesPerMiB:0.##} MiB）増えます。\n\n",
+                        $"Changes {name} to {result.Recommended?.Format.Name} (quality first).\n"
+                        + $"Quality improves, but texture memory increases by {result.IncreasedPercent:0.#}% ({result.IncreasedBytes / BytesPerMiB:0.##} MiB).\n\n")
                     + ApplyRecordTooltip;
-                if (!EditorUtility.DisplayDialog("画質改善を適用", message, "適用する", "キャンセル"))
+                if (!EditorUtility.DisplayDialog(Loc.T("画質改善を適用", "Apply quality improvement"), message, Loc.T("適用する", "Apply"), Loc.T("キャンセル", "Cancel")))
                 {
                     return;
                 }
@@ -602,8 +718,10 @@ namespace AstcTextureOptimizer.Editor
             ApplyReport report = _applier.Restore(guid, false);
             if (report.Outcome == ApplyOutcome.Conflict)
             {
-                string message = $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\n元に戻しますか？";
-                if (EditorUtility.DisplayDialog("元に戻す", message, "元に戻す", "キャンセル"))
+                string message = Loc.T(
+                    $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\n元に戻しますか？",
+                    $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\nRevert anyway?");
+                if (EditorUtility.DisplayDialog(Loc.T("元に戻す", "Revert"), message, Loc.T("元に戻す", "Revert"), Loc.T("キャンセル", "Cancel")))
                 {
                     report = _applier.Restore(guid, true);
                 }
@@ -621,15 +739,20 @@ namespace AstcTextureOptimizer.Editor
             }
 
             long saving = targets.Sum(result => result.SavedBytes);
-            string message = $"推奨が出た {targets.Count} 件に、推奨の形式（画質優先）を適用します。\n"
-                + $"テクスチャのメモリが約 {saving / BytesPerMiB:0.##} MiB 減ります（推定）。\n\n"
-                + "「画質改善」の素材は含みません（行の「適用」から個別に適用できます）。" + "\n" + ApplyRecordTooltip;
-            if (!EditorUtility.DisplayDialog("推奨をまとめて適用", message, "適用する", "キャンセル"))
+            string message = Loc.T(
+                    $"推奨が出た {targets.Count} 件に、推奨の形式（画質優先）を適用します。\n"
+                    + $"テクスチャのメモリが約 {saving / BytesPerMiB:0.##} MiB 減ります（推定）。\n\n"
+                    + "「画質改善」の素材は含みません（行の「適用」から個別に適用できます）。",
+                    $"Applies the recommended format (quality first) to the {targets.Count} recommended textures.\n"
+                    + $"Texture memory decreases by about {saving / BytesPerMiB:0.##} MiB (estimate).\n\n"
+                    + "Textures marked \"Improve quality\" are not included (apply them one by one with \"Apply\" on each row).")
+                + "\n" + ApplyRecordTooltip;
+            if (!EditorUtility.DisplayDialog(Loc.T("推奨をまとめて適用", "Apply all recommended"), message, Loc.T("適用する", "Apply"), Loc.T("キャンセル", "Cancel")))
             {
                 return;
             }
 
-            RunBatch(targets.Count, "適用中", index => (Path.GetFileName(targets[index].AssetPath), () => _applier.Apply(targets[index], false)));
+            RunBatch(targets.Count, Loc.T("適用中", "Applying"), index => (Path.GetFileName(targets[index].AssetPath), () => _applier.Apply(targets[index], false)));
         }
 
         private void RestoreAll()
@@ -640,14 +763,17 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            string message = $"適用した {guids.Count} 件を、適用前の設定に戻します。\n"
-                + "適用の後に Import 設定を手で変えた素材は戻さずに残します（行の「元に戻す」から個別に戻せます）。";
-            if (!EditorUtility.DisplayDialog("適用したものをすべて元に戻す", message, "元に戻す", "キャンセル"))
+            string message = Loc.T(
+                $"適用した {guids.Count} 件を、適用前の設定に戻します。\n"
+                + "適用の後に Import 設定を手で変えた素材は戻さずに残します（行の「元に戻す」から個別に戻せます）。",
+                $"Reverts the {guids.Count} applied textures to their settings before applying.\n"
+                + "Textures whose Import settings were changed by hand after applying are left as they are (revert them one by one with \"Revert\" on each row).");
+            if (!EditorUtility.DisplayDialog(Loc.T("適用したものをすべて元に戻す", "Revert all applied"), message, Loc.T("元に戻す", "Revert"), Loc.T("キャンセル", "Cancel")))
             {
                 return;
             }
 
-            RunBatch(guids.Count, "元に戻しています", index => (guids[index], () => _applier.Restore(guids[index], false)));
+            RunBatch(guids.Count, Loc.T("元に戻しています", "Reverting"), index => (guids[index], () => _applier.Restore(guids[index], false)));
         }
 
         /// <summary>まとめて実行する（中断できる進捗バー付き。中断しても、処理済みの分は記録が残り、個別に戻せる）。</summary>
@@ -686,12 +812,12 @@ namespace AstcTextureOptimizer.Editor
             List<string> parts = new List<string>();
             if (applied > 0)
             {
-                parts.Add($"適用 {applied} 件");
+                parts.Add(Loc.T($"適用 {applied} 件", $"Applied {applied}"));
             }
 
             if (restored > 0)
             {
-                parts.Add($"元に戻した {restored} 件");
+                parts.Add(Loc.T($"元に戻した {restored} 件", $"Reverted {restored}"));
             }
 
             foreach (ApplyOutcome outcome in new[] { ApplyOutcome.Skipped, ApplyOutcome.Conflict, ApplyOutcome.Failed })
@@ -699,19 +825,21 @@ namespace AstcTextureOptimizer.Editor
                 int count = reports.Count(report => report.Outcome == outcome);
                 if (count > 0)
                 {
-                    parts.Add($"{DescribeOutcome(outcome)} {count} 件");
+                    parts.Add(Loc.T($"{DescribeOutcome(outcome)} {count} 件", $"{DescribeOutcome(outcome)} {count}"));
                 }
             }
 
             if (cancelledCount > 0)
             {
-                parts.Add($"中断のため未処理 {cancelledCount} 件");
+                parts.Add(Loc.T($"中断のため未処理 {cancelledCount} 件", $"Cancelled before processing {cancelledCount}"));
             }
 
             IEnumerable<string> details = reports
                 .Where(report => report.Outcome != ApplyOutcome.Applied && report.Outcome != ApplyOutcome.Restored)
                 .Take(5)
-                .Select(report => $"・{Path.GetFileName(report.AssetPath ?? report.Guid)}: {report.Message}");
+                .Select(report => Loc.T(
+                    $"・{Path.GetFileName(report.AssetPath ?? report.Guid)}: {report.Message}",
+                    $"- {Path.GetFileName(report.AssetPath ?? report.Guid)}: {report.Message}"));
             string single = reports.Count == 1 && (applied + restored) == 1 ? $"\n{Path.GetFileName(reports[0].AssetPath)}: {reports[0].Message}" : string.Empty;
             _message = string.Join(" / ", parts) + single + string.Concat(details.Select(line => "\n" + line));
             _isJobMessage = false;
@@ -723,11 +851,11 @@ namespace AstcTextureOptimizer.Editor
             switch (outcome)
             {
                 case ApplyOutcome.Skipped:
-                    return "対象外";
+                    return Loc.T("対象外", "Not applicable");
                 case ApplyOutcome.Conflict:
-                    return "手で変更済みのため戻さなかった";
+                    return Loc.T("手で変更済みのため戻さなかった", "Not reverted (changed by hand)");
                 default:
-                    return "失敗";
+                    return Loc.T("失敗", "Failed");
             }
         }
 
@@ -736,9 +864,15 @@ namespace AstcTextureOptimizer.Editor
             string name = Path.GetFileName(result.AssetPath ?? result.Guid);
             string current = result.CurrentFormat ?? "-";
             string recommended = result.Recommended.HasValue ? result.Recommended.Value.Format.Name
-                : result.ReferenceRecommendation.HasValue ? $"（参考 {result.ReferenceRecommendation.Value.Format.Name}）" : "-";
-            string warnings = result.Warnings.Count > 0 ? $"（注意 {result.Warnings.Count} 件: マウスを乗せると表示）" : string.Empty;
-            return $"{name} | {ComparisonLabels.GetUsageName(result.Usage)} | 現行 {current} | 推奨 {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}";
+                : result.ReferenceRecommendation.HasValue
+                    ? Loc.T($"（参考 {result.ReferenceRecommendation.Value.Format.Name}）", $"(reference: {result.ReferenceRecommendation.Value.Format.Name})")
+                    : "-";
+            string warnings = result.Warnings.Count > 0
+                ? Loc.T($"（注意 {result.Warnings.Count} 件: マウスを乗せると表示）", $" ({result.Warnings.Count} {(result.Warnings.Count == 1 ? "warning" : "warnings")}: hover to see)")
+                : string.Empty;
+            return Loc.T(
+                $"{name} | {ComparisonLabels.GetUsageName(result.Usage)} | 現行 {current} | 推奨 {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}",
+                $"{name} | {ComparisonLabels.GetUsageName(result.Usage)} | Current {current} | Recommended {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}");
         }
 
         /// <summary>容量の変化: 推奨は削減、画質改善は増加（同じ容量なら ±0%）。</summary>
@@ -747,11 +881,13 @@ namespace AstcTextureOptimizer.Editor
             switch (result.Status)
             {
                 case OptimizationStatus.Recommend:
-                    return $"削減 {result.SavedPercent:0.#}%";
+                    return Loc.T($"削減 {result.SavedPercent:0.#}%", $"Saved {result.SavedPercent:0.#}%");
                 case OptimizationStatus.ImproveQuality:
-                    return result.IncreasedBytes > 0 ? $"容量 +{result.IncreasedPercent:0.#}%" : "容量 ±0%";
+                    return result.IncreasedBytes > 0
+                        ? Loc.T($"容量 +{result.IncreasedPercent:0.#}%", $"Size +{result.IncreasedPercent:0.#}%")
+                        : Loc.T("容量 ±0%", "Size ±0%");
                 default:
-                    return "削減 -";
+                    return Loc.T("削減 -", "Saved -");
             }
         }
 
@@ -762,8 +898,12 @@ namespace AstcTextureOptimizer.Editor
             // 問題が無いと表示が変わらず、押したことが分からないため、結果を必ず表示する。
             string time = DateTime.Now.ToString("HH:mm:ss");
             _message = _environment.CanAnalyze
-                ? $"環境を再確認しました（{time}）: 問題ありません。Project ウィンドウで素材かフォルダを選択して「選択した素材を解析」を押してください。"
-                : $"環境を再確認しました（{time}）: 問題が {_environment.Problems.Count} 件あります（上の赤い表示を参照）。";
+                ? Loc.T(
+                    $"環境を再確認しました（{time}）: 問題ありません。Project ウィンドウで素材かフォルダを選択して「選択した素材を解析」を押してください。",
+                    $"Environment rechecked ({time}): no problems. Select textures or folders in the Project window and press \"Analyze selected\".")
+                : Loc.T(
+                    $"環境を再確認しました（{time}）: 問題が {_environment.Problems.Count} 件あります（上の赤い表示を参照）。",
+                    $"Environment rechecked ({time}): {_environment.Problems.Count} problems found (see the red messages above).");
             _isJobMessage = false;
         }
 
@@ -794,7 +934,7 @@ namespace AstcTextureOptimizer.Editor
             _environment = AndroidEnvironmentValidator.Validate();
             if (!_environment.CanAnalyze)
             {
-                _message = "環境に問題があるため解析できません（上の赤い表示を参照）。";
+                _message = Loc.T("環境に問題があるため解析できません（上の赤い表示を参照）。", "Cannot analyze because of environment problems (see the red messages above).");
                 _isJobMessage = false;
                 return;
             }
@@ -805,7 +945,9 @@ namespace AstcTextureOptimizer.Editor
             _excluded = targets.Excluded;
             if (targets.Guids.Count == 0)
             {
-                _message = "解析対象が 0 件です（Assets/ 配下のテクスチャまたはフォルダを Project ウィンドウで選択してください）。";
+                _message = Loc.T(
+                    "解析対象が 0 件です（Assets/ 配下のテクスチャまたはフォルダを Project ウィンドウで選択してください）。",
+                    "There are no textures to analyze (select textures or folders under Assets/ in the Project window).");
                 _isJobMessage = false;
                 return;
             }
@@ -813,10 +955,14 @@ namespace AstcTextureOptimizer.Editor
             SearchSettings search = new SearchSettings { Mode = SearchMode.Best };
             bool isStarted = AnalysisJobRunner.TryStart(targets.Guids, search, QualityProfile.Create(_profile));
             _message = isStarted
-                ? $"{targets.Guids.Count} 件の解析を始めました（設定は変更しません）。"
+                ? Loc.T(
+                    $"{targets.Guids.Count} 件の解析を始めました（設定は変更しません）。"
                     + "解析中は Unity のインポートが続くため、Editor はほとんど操作できません。"
-                    + "途中で止めるときは Cancel を押してください（評価済みの結果は残り、Resume で続きから再開できます）。"
-                : "解析を始められません（実行中のジョブがある、または Play Mode 中）。";
+                    + "途中で止めるときは Cancel を押してください（評価済みの結果は残り、Resume で続きから再開できます）。",
+                    $"Started analyzing {targets.Guids.Count} textures (settings are not changed). "
+                    + "Unity keeps importing during analysis, so the Editor can hardly be used. "
+                    + "To stop, press Cancel (evaluated results are kept, and Resume continues from where it stopped).")
+                : Loc.T("解析を始められません（実行中のジョブがある、または Play Mode 中）。", "Cannot start analysis (a job is running, or in Play Mode).");
             _isJobMessage = isStarted;
         }
 
@@ -824,8 +970,10 @@ namespace AstcTextureOptimizer.Editor
         {
             bool isResumed = AnalysisJobRunner.TryResume();
             _message = isResumed
-                ? "前回の解析を再開しました（評価済みの候補は再利用します）。"
-                : "再開できません（実行中のジョブがある、Play Mode 中、または再開できる状態がない）。";
+                ? Loc.T("前回の解析を再開しました（評価済みの候補は再利用します）。", "Resumed the previous analysis (evaluated candidates are reused).")
+                : Loc.T(
+                    "再開できません（実行中のジョブがある、Play Mode 中、または再開できる状態がない）。",
+                    "Cannot resume (a job is running, in Play Mode, or there is nothing to resume).");
             _isJobMessage = isResumed;
         }
 

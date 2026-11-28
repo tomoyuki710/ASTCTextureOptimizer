@@ -50,7 +50,7 @@ namespace AstcTextureOptimizer.Editor
         public CompressionCandidate Candidate;
         public long PayloadBytes;
         public CandidateOutcome Outcome;
-        public List<string> Reasons = new List<string>();
+        public List<LocText> Reasons = new List<LocText>();
         public CandidateMetrics Metrics;
     }
 
@@ -61,13 +61,13 @@ namespace AstcTextureOptimizer.Editor
         public string AssetPath;
         public TextureUsage Usage;
         public OptimizationStatus Status;
-        public string Reason;
+        public LocText Reason;
 
         /// <summary>使う人に見せる注意（平易な文。指標名や mip 番号は書かない）。</summary>
-        public List<string> Warnings = new List<string>();
+        public List<LocText> Warnings = new List<LocText>();
 
         /// <summary>開発・調査用の詳細（基準を外れた指標と値など）。画面には出さない。</summary>
-        public List<string> Diagnostics = new List<string>();
+        public List<LocText> Diagnostics = new List<LocText>();
 
         /// <summary>この結果の判定に使った画質の基準（比較ウィンドウで追加の形式を評価するときに同じ基準を使う）。</summary>
         public QualityProfile Profile;

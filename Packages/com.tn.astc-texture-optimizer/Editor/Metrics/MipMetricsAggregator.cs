@@ -68,7 +68,7 @@ namespace AstcTextureOptimizer.Editor
         public List<DecodedNormals> Normals { get; }
 
         /// <summary>法線マップの参照の並びが想定と違うときの理由（問題が無ければ null）。あれば評価しない。</summary>
-        public string NormalLayoutProblem { get; }
+        public LocText NormalLayoutProblem { get; }
     }
 
     /// <summary>
@@ -86,12 +86,16 @@ namespace AstcTextureOptimizer.Editor
         {
             if (reference.Usage == TextureUsage.NotApplicable)
             {
-                throw new InvalidOperationException("NotApplicable の用途は評価しない。");
+                throw new InvalidOperationException(Loc.T("NotApplicable の用途は評価しない。", "The NotApplicable usage is not evaluated."));
             }
 
             if (candidateMips.Count != reference.Mips.Count)
             {
-                return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, $"mip 数が参照と異なる（{candidateMips.Count} != {reference.Mips.Count}）");
+                return CandidateMetrics.CreateFailed(
+                    candidate,
+                    payloadBytes,
+                    reference.Usage,
+                    Loc.Text($"mip 数が参照と異なる（{candidateMips.Count} != {reference.Mips.Count}）", $"The mip count differs from the reference ({candidateMips.Count} != {reference.Mips.Count})"));
             }
 
             if (reference.NormalLayoutProblem != null)
@@ -113,7 +117,7 @@ namespace AstcTextureOptimizer.Editor
                 DecodedMip referenceMip = reference.Mips[mip];
                 if (candidateMip.Width != referenceMip.Width || candidateMip.Height != referenceMip.Height)
                 {
-                    return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, $"mip {mip} の寸法が参照と異なる");
+                    return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, Loc.Text($"mip {mip} の寸法が参照と異なる", $"The dimensions of mip {mip} differ from the reference"));
                 }
 
                 if (reference.Usage == TextureUsage.NormalMap)

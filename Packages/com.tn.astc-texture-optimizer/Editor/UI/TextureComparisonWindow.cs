@@ -23,7 +23,12 @@ namespace AstcTextureOptimizer.Editor
 
         private const float SelectorLabelWidth = 16f;
 
-        private const string HeatmapLabel = "差分（A との違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）";
+        /// <summary>「評価する」ボタンの幅（日本語のときの幅。英語の文言が長ければ広げる）。</summary>
+        private const float EvaluateButtonWidth = 80f;
+
+        private static string HeatmapLabel => Loc.T(
+            "差分（A との違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）",
+            "Diff (difference from A. black = same → blue → green → yellow → red = very different)");
 
         private readonly TextureComparisonView _view = new TextureComparisonView();
 
@@ -45,7 +50,8 @@ namespace AstcTextureOptimizer.Editor
         private Texture2D[] _heatmaps = Array.Empty<Texture2D>();
         private string[] _heatmapKeys = Array.Empty<string>();
 
-        private string _error;
+        // 画面に残る文言なので、言語を切り替えたらすぐ新しい言語で見えるよう LocText で持つ。
+        private LocText _error;
 
         /// <summary>「最も劣化した場所へ」が未評価で使えなかった形式（「評価する」ボタンで評価する）。無ければ null。</summary>
         private CompressionCandidate? _pendingEvaluation;
@@ -59,16 +65,31 @@ namespace AstcTextureOptimizer.Editor
         /// <param name="third">3 枚目（C）。null なら 2 枚で開く。</param>
         public static void Open(OptimizationResult result, PreviewTarget first, PreviewTarget second, PreviewTarget? third = null)
         {
-            TextureComparisonWindow window = GetWindow<TextureComparisonWindow>(false, "ASTC 比較", true);
+            TextureComparisonWindow window = GetWindow<TextureComparisonWindow>(false, WindowTitle, true);
             window.minSize = new Vector2(480f, 320f);
             window.SetResult(result, first, second, third);
         }
 
         private int PaneCount => _paneIndices.Count;
 
+        private static string WindowTitle => Loc.T("ASTC 比較", "ASTC Compare");
+
+        private void OnEnable()
+        {
+            titleContent = new GUIContent(WindowTitle);
+            Loc.Changed += OnLanguageChanged;
+        }
+
         private void OnDisable()
         {
+            Loc.Changed -= OnLanguageChanged;
             ReleaseAll();
+        }
+
+        private void OnLanguageChanged()
+        {
+            titleContent = new GUIContent(WindowTitle);
+            Repaint();
         }
 
         private void SetResult(OptimizationResult result, PreviewTarget first, PreviewTarget second, PreviewTarget? third)
@@ -105,7 +126,11 @@ namespace AstcTextureOptimizer.Editor
         {
             if (_result == null || _provider == null)
             {
-                EditorGUILayout.HelpBox("比較する結果がありません。Tools/ASTC Texture Optimizer から解析し、「比較」を押してください（Editor の再読込後は結果が破棄されます）。", MessageType.Info);
+                EditorGUILayout.HelpBox(
+                    Loc.T(
+                        "比較する結果がありません。Tools/ASTC Texture Optimizer から解析し、「比較」を押してください（Editor の再読込後は結果が破棄されます）。",
+                        "No result to compare. Analyze from Tools/ASTC Texture Optimizer and click \"Compare\" (results are discarded when the Editor reloads)."),
+                    MessageType.Info);
                 return;
             }
 
@@ -133,7 +158,7 @@ namespace AstcTextureOptimizer.Editor
         private void DrawTargetSelector()
         {
             string[] names = _targets.Select(target => ComparisonLabels.GetOptionName(target, _result)).ToArray();
-            string[] thirdNames = new[] { "（なし）" }.Concat(names).ToArray();
+            string[] thirdNames = new[] { Loc.T("（なし）", "(none)") }.Concat(names).ToArray();
             float labelWidth = EditorGUIUtility.labelWidth;
             EditorGUIUtility.labelWidth = SelectorLabelWidth;
             EditorGUILayout.BeginHorizontal();
@@ -175,14 +200,18 @@ namespace AstcTextureOptimizer.Editor
             _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             DrawBackgroundPopup();
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));
-            if (GUILayout.Button("切替 (Space)", EditorStyles.toolbarButton))
+            if (GUILayout.Button(Loc.T("切替 (Space)", "Toggle (Space)"), EditorStyles.toolbarButton))
             {
                 OnToggleClicked();
             }
 
-            _state.IsHeatmapVisible = GUILayout.Toggle(_state.IsHeatmapVisible, "差分", EditorStyles.toolbarButton);
+            _state.IsHeatmapVisible = GUILayout.Toggle(_state.IsHeatmapVisible, Loc.T("差分", "Diff"), EditorStyles.toolbarButton);
             string last = PaneLetters[PaneCount - 1];
-            GUIContent worstButton = new GUIContent($"{last} の最も劣化した場所へ", $"{last} の画像で元画像との差が最も大きい場所を拡大し、枠で示す");
+            GUIContent worstButton = new GUIContent(
+                Loc.T($"{last} の最も劣化した場所へ", $"Go to {last}'s worst area"),
+                Loc.T(
+                    $"{last} の画像で元画像との差が最も大きい場所を拡大し、枠で示す",
+                    $"Zoom in on the area where {last} differs most from the original image, and outline it"));
             if (GUILayout.Button(worstButton, EditorStyles.toolbarButton))
             {
                 OnWorstTileClicked();
@@ -200,8 +229,10 @@ namespace AstcTextureOptimizer.Editor
         {
             bool usesBackground = _result != null && PreviewTextureBuilder.UsesBackground(_result.Usage);
             string tooltip = usesBackground
-                ? "透明な部分の後ろに表示する背景"
-                : "この素材のアルファは透明さを表さないので、背景は使いません（アルファ付きの色のときだけ選べます）";
+                ? Loc.T("透明な部分の後ろに表示する背景", "Background shown behind transparent areas")
+                : Loc.T(
+                    "この素材のアルファは透明さを表さないので、背景は使いません（アルファ付きの色のときだけ選べます）",
+                    "This texture's alpha does not represent transparency, so no background is used (available only for Color (with alpha))");
             using (new EditorGUI.DisabledScope(!usesBackground))
             {
                 Rect rect = GUILayoutUtility.GetRect(new GUIContent(_state.Background.ToString()), EditorStyles.toolbarPopup, GUILayout.Width(70f));
@@ -228,8 +259,15 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.HelpBox(_error, MessageType.Info);
             using (new EditorGUI.DisabledScope(AnalysisJobRunner.IsRunning))
             {
-                GUIContent button = new GUIContent("評価する", "この形式を測って合否を判定する（数秒。キャッシュに保存するので次からは一瞬）");
-                if (GUILayout.Button(button, GUILayout.Width(80f), GUILayout.Height(38f)))
+                GUIContent button = new GUIContent(
+                    Loc.T("評価する", "Evaluate"),
+                    Loc.T(
+                        "この形式を測って合否を判定する（数秒。キャッシュに保存するので次からは一瞬）",
+                        "Measure this format and judge pass/fail (a few seconds. Saved to the cache, so it is instant next time)"));
+
+                // 文言がボタンより長い言語でも切れないよう、文言の幅が足りなければ広げる（日本語は今の 80px のまま）。
+                float width = Mathf.Max(EvaluateButtonWidth, GUI.skin.button.CalcSize(new GUIContent(button.text)).x);
+                if (GUILayout.Button(button, GUILayout.Width(width), GUILayout.Height(38f)))
                 {
                     OnEvaluateClicked();
                 }
@@ -255,8 +293,8 @@ namespace AstcTextureOptimizer.Editor
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
             float zoom = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
-            string mode = _state.ZoomMode == PreviewZoomMode.Fit ? "（全体を表示）" : string.Empty;
-            return $"倍率 {zoom * 100f:0.#}%{mode}";
+            string mode = _state.ZoomMode == PreviewZoomMode.Fit ? Loc.T("（全体を表示）", " (fit to window)") : string.Empty;
+            return Loc.T($"倍率 {zoom * 100f:0.#}%{mode}", $"Zoom {zoom * 100f:0.#}%{mode}");
         }
 
         /// <summary>画像の上に出す名前。現行は形式も付ける（例: 現行（ASTC_6x6））。差分の表示中は 2 枚目以降を差分の説明にする。</summary>
@@ -278,9 +316,13 @@ namespace AstcTextureOptimizer.Editor
             switch (_result.Usage)
             {
                 case TextureUsage.NormalMap:
-                    return "差分（A との法線の向きの違い。黒=同じ → 青 → 緑 → 黄 → 赤=10 度以上）";
+                    return Loc.T(
+                        "差分（A との法線の向きの違い。黒=同じ → 青 → 緑 → 黄 → 赤=10 度以上）",
+                        "Diff (normal direction difference from A. black = same → blue → green → yellow → red = 10 degrees or more)");
                 case TextureUsage.LinearData:
-                    return "差分（A との値の違い。R・G・B・A のうち最大。黒=同じ → 青 → 緑 → 黄 → 赤=0.1 以上）";
+                    return Loc.T(
+                        "差分（A との値の違い。R・G・B・A のうち最大。黒=同じ → 青 → 緑 → 黄 → 赤=0.1 以上）",
+                        "Diff (value difference from A, max of R, G, B, A. black = same → blue → green → yellow → red = 0.1 or more)");
                 default:
                     return HeatmapLabel;
             }
@@ -288,7 +330,9 @@ namespace AstcTextureOptimizer.Editor
 
         private string GetPaneLabel(PreviewTarget target)
         {
-            return target.Source == PreviewSource.Current ? $"現行（{_result.CurrentFormat}）" : target.DisplayName;
+            return target.Source == PreviewSource.Current
+                ? Loc.T($"現行（{_result.CurrentFormat}）", $"Current ({_result.CurrentFormat})")
+                : target.DisplayName;
         }
 
         private Texture[] GetShownTextures()
@@ -346,13 +390,17 @@ namespace AstcTextureOptimizer.Editor
             _pendingEvaluation = null;
             if (target.Source == PreviewSource.Reference)
             {
-                _error = $"{PaneLetters[last]} は元画像（比べる基準）のため、最も劣化した場所はありません。";
+                _error = Loc.Text(
+                    $"{PaneLetters[last]} は元画像（比べる基準）のため、最も劣化した場所はありません。",
+                    $"{PaneLetters[last]} is the original image (the comparison baseline), so it has no worst area.");
                 return;
             }
 
             if (!ComparisonLabels.TryGetWorstTile(target, _result, _state.MipLevel, out RectInt tile))
             {
-                _error = $"{PaneLetters[last]} はまだ評価していない形式のため、最も劣化した場所を表示できません。";
+                _error = Loc.Text(
+                    $"{PaneLetters[last]} はまだ評価していない形式のため、最も劣化した場所を表示できません。",
+                    $"{PaneLetters[last]} is a format that has not been evaluated yet, so its worst area cannot be shown.");
                 if (target.Source == PreviewSource.Candidate)
                 {
                     _pendingEvaluation = target.Candidate;
@@ -399,7 +447,10 @@ namespace AstcTextureOptimizer.Editor
             OptimizationResult evaluated;
             try
             {
-                EditorUtility.DisplayProgressBar("ASTC 比較", $"{candidate.Format.Name} を評価中（数秒かかります）", 0.5f);
+                EditorUtility.DisplayProgressBar(
+                    WindowTitle,
+                    Loc.T($"{candidate.Format.Name} を評価中（数秒かかります）", $"Evaluating {candidate.Format.Name} (takes a few seconds)"),
+                    0.5f);
                 evaluated = TextureAnalyzer.Analyze(_result.Guid, settings, CancellationToken.None);
             }
             finally
@@ -411,7 +462,8 @@ namespace AstcTextureOptimizer.Editor
             if (record?.Metrics == null || record.Metrics.Status != CandidateEvaluationStatus.Evaluated)
             {
                 _pendingEvaluation = null;
-                _error = $"{candidate.Format.Name} を評価できませんでした: {record?.Metrics?.FailureReason ?? evaluated.Reason}";
+                _error = Loc.Text($"{candidate.Format.Name} を評価できませんでした: ", $"Could not evaluate {candidate.Format.Name}: ")
+                    + (record?.Metrics?.FailureReason ?? evaluated.Reason);
                 Repaint();
                 return;
             }
@@ -433,7 +485,10 @@ namespace AstcTextureOptimizer.Editor
             try
             {
                 string names = string.Join(" / ", targets.Select(target => target.DisplayName));
-                EditorUtility.DisplayProgressBar("ASTC 比較", $"比較画像を生成中: {names}", 0.5f);
+                EditorUtility.DisplayProgressBar(
+                    WindowTitle,
+                    Loc.T($"比較画像を生成中: {names}", $"Generating comparison images: {names}"),
+                    0.5f);
                 for (int i = 0; i < targets.Length; i++)
                 {
                     _images[i] = _provider.Load(targets[i]);
@@ -444,7 +499,7 @@ namespace AstcTextureOptimizer.Editor
             catch (Exception exception)
             {
                 _images = new PreviewImage[targets.Length];
-                _error = "比較画像を生成できない: " + exception.Message;
+                _error = Loc.Text("比較画像を生成できない: ", "Cannot generate comparison images: ") + exception.Message;
             }
             finally
             {
@@ -462,7 +517,7 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            string targetsKey = string.Join("|", _paneIndices.Select(index => _targets[index].Name));
+            string targetsKey = string.Join("|", _paneIndices.Select(index => _targets[index].Key));
             string key = $"{targetsKey}|{_state.MipLevel}|{_state.Channel}|{_state.Background}";
             if (key != _displayKey)
             {
@@ -508,7 +563,7 @@ namespace AstcTextureOptimizer.Editor
             DecodedMip first = _provider.GetMip(_images[0], _state.MipLevel);
             for (int i = 1; i < PaneCount; i++)
             {
-                string key = $"{_targets[_paneIndices[0]].Name}|{_targets[_paneIndices[i]].Name}|{_state.MipLevel}";
+                string key = $"{_targets[_paneIndices[0]].Key}|{_targets[_paneIndices[i]].Key}|{_state.MipLevel}";
                 if (_heatmapKeys[i] == key)
                 {
                     continue;

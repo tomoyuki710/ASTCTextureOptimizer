@@ -132,13 +132,13 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!_workspace.Owns(WorkingAssetPath))
             {
-                throw new InvalidOperationException($"作業領域外のアセットは再インポートしません: {WorkingAssetPath}");
+                throw new InvalidOperationException(Loc.T($"作業領域外のアセットは再インポートしません: {WorkingAssetPath}", $"Assets outside the workspace are not reimported: {WorkingAssetPath}"));
             }
 
             TextureImporter importer = GetWorkingImporter();
             if (importer == null)
             {
-                throw new InvalidOperationException($"作業コピーの TextureImporter を取得できません: {WorkingAssetPath}");
+                throw new InvalidOperationException(Loc.T($"作業コピーの TextureImporter を取得できません: {WorkingAssetPath}", $"Cannot get the TextureImporter of the working copy: {WorkingAssetPath}"));
             }
 
             ApplySettings(importer, androidSettings, isReadable);
@@ -147,7 +147,7 @@ namespace AstcTextureOptimizer.Editor
             Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(WorkingAssetPath);
             if (texture == null)
             {
-                throw new InvalidOperationException($"インポート結果の Texture2D を読み込めません: {WorkingAssetPath}");
+                throw new InvalidOperationException(Loc.T($"インポート結果の Texture2D を読み込めません: {WorkingAssetPath}", $"Cannot load the imported Texture2D: {WorkingAssetPath}"));
             }
 
             TextureImporterFormat requestedFormat = androidSettings != null ? androidSettings.format : _source.EffectiveFormat;

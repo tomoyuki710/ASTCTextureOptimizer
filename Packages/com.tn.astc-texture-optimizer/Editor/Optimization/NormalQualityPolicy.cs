@@ -15,7 +15,7 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (baseline.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("現行の評価に失敗: " + baseline.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("現行の評価に失敗: ", "Failed to evaluate the current settings: ") + baseline.FailureReason);
                 return verdict;
             }
 
@@ -23,7 +23,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 if (ColorChecks.IsJudgedMip(mip.MipLevel, profile))
                 {
-                    CheckAbsolute(mip, profile, $"現行 mip {mip.MipLevel}", verdict);
+                    CheckAbsolute(mip, profile, Loc.Text($"現行 mip {mip.MipLevel}", $"Current mip {mip.MipLevel}"), verdict);
                 }
             }
 
@@ -35,13 +35,13 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (candidate.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("評価失敗: " + candidate.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("評価失敗: ", "Evaluation failed: ") + candidate.FailureReason);
                 return verdict;
             }
 
             if (candidate.NormalMips.Count != baseline.NormalMips.Count)
             {
-                verdict.MarkUndeterminable("現行と mip 数が異なる");
+                verdict.MarkUndeterminable(Loc.Text("現行と mip 数が異なる", "The mip count differs from the current settings"));
                 return verdict;
             }
 
@@ -53,12 +53,14 @@ namespace AstcTextureOptimizer.Editor
                     continue;
                 }
 
-                string label = $"mip {i}";
+                LocText label = $"mip {i}";
                 CheckAbsolute(mip, profile, label, verdict);
                 double p95Increase = mip.P95Angle - baseline.NormalMips[i].P95Angle;
                 if (p95Increase > profile.NormalP95IncreaseMax)
                 {
-                    verdict.Fail($"{label}: 法線の角度差 p95 の現行比増加 {ColorChecks.Format(p95Increase)}° > {ColorChecks.Format(profile.NormalP95IncreaseMax)}°");
+                    verdict.Fail(label + Loc.Text(
+                        $": 法線の角度差 p95 の現行比増加 {ColorChecks.Format(p95Increase)}° > {ColorChecks.Format(profile.NormalP95IncreaseMax)}°",
+                        $": normal angle difference p95 increase vs. current {ColorChecks.Format(p95Increase)}° > {ColorChecks.Format(profile.NormalP95IncreaseMax)}°"));
                 }
             }
 
@@ -82,11 +84,11 @@ namespace AstcTextureOptimizer.Editor
             return new[] { worstTile, worstP99, worstP95, mean };
         }
 
-        private static void CheckAbsolute(MipNormalMetrics mip, QualityProfile profile, string label, PolicyVerdict verdict)
+        private static void CheckAbsolute(MipNormalMetrics mip, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             if (mip.InvalidPixelCount > 0)
             {
-                verdict.Fail($"{label}: 法線として復号できない画素が {mip.InvalidPixelCount} ある");
+                verdict.Fail(label + Loc.Text($": 法線として復号できない画素が {mip.InvalidPixelCount} ある", $": {mip.InvalidPixelCount} pixels cannot be decoded as normals"));
             }
 
             if (!ColorChecks.IsAbsoluteMip(mip.Width, mip.Height, profile))
@@ -96,23 +98,31 @@ namespace AstcTextureOptimizer.Editor
 
             if (mip.MeanAngle > profile.NormalMeanAngleMax)
             {
-                verdict.Fail($"{label}: 法線の角度差の平均 {ColorChecks.Format(mip.MeanAngle)}° > {ColorChecks.Format(profile.NormalMeanAngleMax)}°");
+                verdict.Fail(label + Loc.Text(
+                    $": 法線の角度差の平均 {ColorChecks.Format(mip.MeanAngle)}° > {ColorChecks.Format(profile.NormalMeanAngleMax)}°",
+                    $": mean normal angle difference {ColorChecks.Format(mip.MeanAngle)}° > {ColorChecks.Format(profile.NormalMeanAngleMax)}°"));
             }
 
             if (mip.P95Angle > profile.NormalP95AngleMax)
             {
-                verdict.Fail($"{label}: 法線の角度差 p95 {ColorChecks.Format(mip.P95Angle)}° > {ColorChecks.Format(profile.NormalP95AngleMax)}°");
+                verdict.Fail(label + Loc.Text(
+                    $": 法線の角度差 p95 {ColorChecks.Format(mip.P95Angle)}° > {ColorChecks.Format(profile.NormalP95AngleMax)}°",
+                    $": normal angle difference p95 {ColorChecks.Format(mip.P95Angle)}° > {ColorChecks.Format(profile.NormalP95AngleMax)}°"));
             }
 
             if (mip.P99Angle > profile.NormalP99AngleMax)
             {
-                verdict.Fail($"{label}: 法線の角度差 p99 {ColorChecks.Format(mip.P99Angle)}° > {ColorChecks.Format(profile.NormalP99AngleMax)}°");
+                verdict.Fail(label + Loc.Text(
+                    $": 法線の角度差 p99 {ColorChecks.Format(mip.P99Angle)}° > {ColorChecks.Format(profile.NormalP99AngleMax)}°",
+                    $": normal angle difference p99 {ColorChecks.Format(mip.P99Angle)}° > {ColorChecks.Format(profile.NormalP99AngleMax)}°"));
             }
 
             bool isTileOver = mip.MaxTileMeanAngle.HasValue && mip.MaxTileMeanAngle.Value > profile.NormalTileMeanAngleMax;
             if (isTileOver)
             {
-                verdict.Fail($"{label}: 局所タイルの法線の角度差の平均 {ColorChecks.Format(mip.MaxTileMeanAngle.Value)}° > {ColorChecks.Format(profile.NormalTileMeanAngleMax)}°（タイル {mip.TileSize}px）");
+                verdict.Fail(label + Loc.Text(
+                    $": 局所タイルの法線の角度差の平均 {ColorChecks.Format(mip.MaxTileMeanAngle.Value)}° > {ColorChecks.Format(profile.NormalTileMeanAngleMax)}°（タイル {mip.TileSize}px）",
+                    $": local tile mean normal angle difference {ColorChecks.Format(mip.MaxTileMeanAngle.Value)}° > {ColorChecks.Format(profile.NormalTileMeanAngleMax)}° (tile {mip.TileSize}px)"));
             }
         }
     }

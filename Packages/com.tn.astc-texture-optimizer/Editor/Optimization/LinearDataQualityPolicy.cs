@@ -14,7 +14,7 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (baseline.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("現行の評価に失敗: " + baseline.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("現行の評価に失敗: ", "Failed to evaluate the current settings: ") + baseline.FailureReason);
                 return verdict;
             }
 
@@ -22,7 +22,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 if (ColorChecks.IsJudgedMip(mip.MipLevel, profile))
                 {
-                    CheckAbsolute(mip, profile, $"現行 mip {mip.MipLevel}", verdict);
+                    CheckAbsolute(mip, profile, Loc.Text($"現行 mip {mip.MipLevel}", $"Current mip {mip.MipLevel}"), verdict);
                 }
             }
 
@@ -34,13 +34,13 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (candidate.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("評価失敗: " + candidate.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("評価失敗: ", "Evaluation failed: ") + candidate.FailureReason);
                 return verdict;
             }
 
             if (candidate.ChannelMips.Count != baseline.ChannelMips.Count)
             {
-                verdict.MarkUndeterminable("現行と mip 数が異なる");
+                verdict.MarkUndeterminable(Loc.Text("現行と mip 数が異なる", "The mip count differs from the current settings"));
                 return verdict;
             }
 
@@ -55,11 +55,11 @@ namespace AstcTextureOptimizer.Editor
                 MipChannelMetrics baselineMip = baseline.ChannelMips[i];
                 if (mip.Channels.Count != baselineMip.Channels.Count)
                 {
-                    verdict.MarkUndeterminable($"mip {i}: チャンネル数が現行と異なる");
+                    verdict.MarkUndeterminable(Loc.Text($"mip {i}: チャンネル数が現行と異なる", $"mip {i}: the channel count differs from the current settings"));
                     continue;
                 }
 
-                string label = $"mip {i}";
+                LocText label = $"mip {i}";
                 CheckAbsolute(mip, profile, label, verdict);
                 for (int c = 0; c < mip.Channels.Count; c++)
                 {
@@ -67,7 +67,9 @@ namespace AstcTextureOptimizer.Editor
                     double p99Increase = channel.P99 - baselineMip.Channels[c].P99;
                     if (p99Increase > profile.ChannelP99IncreaseMax)
                     {
-                        verdict.Fail($"{label} {ChannelMetrics.GetChannelName(channel.Channel)}: p99 の現行比増加 {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.ChannelP99IncreaseMax)}");
+                        verdict.Fail(label + Loc.Text(
+                            $" {ChannelMetrics.GetChannelName(channel.Channel)}: p99 の現行比増加 {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.ChannelP99IncreaseMax)}",
+                            $" {ChannelMetrics.GetChannelName(channel.Channel)}: p99 increase vs. current {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.ChannelP99IncreaseMax)}"));
                     }
                 }
             }
@@ -101,7 +103,7 @@ namespace AstcTextureOptimizer.Editor
             return new[] { worstTile, worstP99, worstMae };
         }
 
-        private static void CheckAbsolute(MipChannelMetrics mip, QualityProfile profile, string label, PolicyVerdict verdict)
+        private static void CheckAbsolute(MipChannelMetrics mip, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             if (!ColorChecks.IsAbsoluteMip(mip.Width, mip.Height, profile))
             {
@@ -110,27 +112,31 @@ namespace AstcTextureOptimizer.Editor
 
             foreach (ChannelErrorMetrics channel in mip.Channels)
             {
-                string channelLabel = $"{label} {ChannelMetrics.GetChannelName(channel.Channel)}";
+                LocText channelLabel = label + $" {ChannelMetrics.GetChannelName(channel.Channel)}";
                 if (channel.Mae > profile.ChannelMaeMax)
                 {
-                    verdict.Fail($"{channelLabel}: MAE {ColorChecks.Format(channel.Mae)} > {ColorChecks.Format(profile.ChannelMaeMax)}");
+                    verdict.Fail(channelLabel + $": MAE {ColorChecks.Format(channel.Mae)} > {ColorChecks.Format(profile.ChannelMaeMax)}");
                 }
 
                 if (channel.P99 > profile.ChannelP99Max)
                 {
-                    verdict.Fail($"{channelLabel}: p99 {ColorChecks.Format(channel.P99)} > {ColorChecks.Format(profile.ChannelP99Max)}");
+                    verdict.Fail(channelLabel + $": p99 {ColorChecks.Format(channel.P99)} > {ColorChecks.Format(profile.ChannelP99Max)}");
                 }
 
                 bool isTileOver = channel.MaxTileMae.HasValue && channel.MaxTileMae.Value > profile.ChannelTileMaeMax;
                 if (isTileOver)
                 {
-                    verdict.Fail($"{channelLabel}: 局所タイルの MAE {ColorChecks.Format(channel.MaxTileMae.Value)} > {ColorChecks.Format(profile.ChannelTileMaeMax)}（タイル {mip.TileSize}px）");
+                    verdict.Fail(channelLabel + Loc.Text(
+                        $": 局所タイルの MAE {ColorChecks.Format(channel.MaxTileMae.Value)} > {ColorChecks.Format(profile.ChannelTileMaeMax)}（タイル {mip.TileSize}px）",
+                        $": local tile MAE {ColorChecks.Format(channel.MaxTileMae.Value)} > {ColorChecks.Format(profile.ChannelTileMaeMax)} (tile {mip.TileSize}px)"));
                 }
 
                 bool isMismatchOver = channel.IsBinary && channel.MismatchRate > profile.ChannelMismatchRateMax;
                 if (isMismatchOver)
                 {
-                    verdict.Fail($"{channelLabel}: 0.5 を境にした分類の不一致率 {ColorChecks.Format(channel.MismatchRate * 100)}% > {ColorChecks.Format(profile.ChannelMismatchRateMax * 100)}%");
+                    verdict.Fail(channelLabel + Loc.Text(
+                        $": 0.5 を境にした分類の不一致率 {ColorChecks.Format(channel.MismatchRate * 100)}% > {ColorChecks.Format(profile.ChannelMismatchRateMax * 100)}%",
+                        $": mismatch rate of the classification at 0.5 {ColorChecks.Format(channel.MismatchRate * 100)}% > {ColorChecks.Format(profile.ChannelMismatchRateMax * 100)}%"));
                 }
             }
         }

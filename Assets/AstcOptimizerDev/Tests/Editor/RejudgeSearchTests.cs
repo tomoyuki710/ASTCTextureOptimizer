@@ -48,7 +48,7 @@ namespace AstcOptimizerDev.Tests
 
             Assert.AreEqual(OptimizationStatus.Recommend, result.Status);
             Assert.AreEqual(AstcBlockFormat.Astc8x8, result.Recommended.Value.Format);
-            Assert.IsTrue(result.Warnings.Any(warning => warning.Contains("未評価")));
+            Assert.IsTrue(result.Warnings.Any(warning => warning.ToString().Contains("未評価")));
         }
 
         [Test]

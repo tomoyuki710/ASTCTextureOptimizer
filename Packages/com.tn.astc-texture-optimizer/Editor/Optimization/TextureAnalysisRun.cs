@@ -53,11 +53,11 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (OperationCanceledException)
             {
-                SetTerminal(OptimizationStatus.Cancelled, "キャンセルされた");
+                SetTerminal(OptimizationStatus.Cancelled, Loc.Text("キャンセルされた", "Cancelled"));
             }
             catch (SourceChangedException exception)
             {
-                SetTerminal(OptimizationStatus.NotAnalyzed, exception.Message + "（何も保存していない。再解析が必要）");
+                SetTerminal(OptimizationStatus.NotAnalyzed, exception.Text + Loc.Text("（何も保存していない。再解析が必要）", " (nothing was saved; analyze it again)"));
             }
             catch (Exception exception)
             {
@@ -95,12 +95,12 @@ namespace AstcTextureOptimizer.Editor
             _steps.Dispose();
             if (!IsFinished)
             {
-                SetTerminal(OptimizationStatus.Cancelled, "中断された（評価済みの候補は保存済み）");
+                SetTerminal(OptimizationStatus.Cancelled, Loc.Text("中断された（評価済みの候補は保存済み）", "Interrupted (evaluated candidates are saved)"));
                 Finish();
             }
         }
 
-        private void SetTerminal(OptimizationStatus status, string reason)
+        private void SetTerminal(OptimizationStatus status, LocText reason)
         {
             Result.Status = status;
             Result.Recommended = null;

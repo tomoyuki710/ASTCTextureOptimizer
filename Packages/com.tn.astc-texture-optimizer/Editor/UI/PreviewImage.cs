@@ -30,16 +30,17 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>Source が Candidate のときのみ有効。</summary>
         public CompressionCandidate Candidate { get; }
 
-        public string Name
+        /// <summary>内部のキー（言語によらず一意。表示用テクスチャの目印などに使う）。</summary>
+        public string Key
         {
             get
             {
                 switch (Source)
                 {
                     case PreviewSource.Reference:
-                        return "参照（非圧縮）";
+                        return "Reference";
                     case PreviewSource.Current:
-                        return "現行";
+                        return "Current";
                     default:
                         return Candidate.Name;
                 }
@@ -47,10 +48,24 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// 画面に出す名前。候補は形式だけ（例: ASTC_8x8）。解析・比較は常に Best なので圧縮 Quality は書かない。
-        /// 内部のキーには一意な <see cref="Name"/> を使う。
+        /// 画面に出す名前（今の言語）。候補は形式だけ（例: ASTC_8x8）。解析・比較は常に Best なので圧縮 Quality は書かない。
+        /// 内部のキーには一意な <see cref="Key"/> を使う。
         /// </summary>
-        public string DisplayName => Source == PreviewSource.Candidate ? Candidate.Format.Name : Name;
+        public string DisplayName
+        {
+            get
+            {
+                switch (Source)
+                {
+                    case PreviewSource.Reference:
+                        return Loc.T("参照（非圧縮）", "Reference (uncompressed)");
+                    case PreviewSource.Current:
+                        return Loc.T("現行", "Current");
+                    default:
+                        return Candidate.Format.Name;
+                }
+            }
+        }
 
         public bool Equals(PreviewTarget other)
         {

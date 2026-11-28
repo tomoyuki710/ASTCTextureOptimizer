@@ -69,7 +69,7 @@ namespace AstcTextureOptimizer.Editor
 
         public AnalysisJobStatus Status => _state.status;
 
-        public string Reason => _state.reason;
+        public LocText Reason => _state.GetReason();
 
         public bool IsActive => Status == AnalysisJobStatus.Running || Status == AnalysisJobStatus.Cancelling;
 
@@ -137,7 +137,11 @@ namespace AstcTextureOptimizer.Editor
         {
             if (Status == AnalysisJobStatus.Cancelling)
             {
-                Stop(AnalysisJobStatus.Cancelled, "キャンセルされた（評価済みの候補は保存済み。Resume で続きから処理）");
+                Stop(
+                    AnalysisJobStatus.Cancelled,
+                    Loc.Text(
+                        "キャンセルされた（評価済みの候補は保存済み。Resume で続きから処理）",
+                        "Cancelled (evaluated candidates are saved. Resume to continue)"));
                 return;
             }
 
@@ -180,7 +184,7 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>その場で中断する（domain reload・Play Mode・ビルド・終了の直前）。状態は Interrupted として保存する。</summary>
-        public void Interrupt(string reason)
+        public void Interrupt(LocText reason)
         {
             if (IsActive)
             {
@@ -289,11 +293,13 @@ namespace AstcTextureOptimizer.Editor
         {
             _stopwatch.Stop();
             _state.status = AnalysisJobStatus.Completed;
-            _state.reason = FailedCount > 0 ? $"完了（失敗 {FailedCount} 件を含む）" : "完了";
+            _state.SetReason(FailedCount > 0
+                ? Loc.Text($"完了（失敗 {FailedCount} 件を含む）", $"Completed ({FailedCount} failed)")
+                : Loc.Text("完了", "Completed"));
             SaveState();
         }
 
-        private void Stop(AnalysisJobStatus status, string reason)
+        private void Stop(AnalysisJobStatus status, LocText reason)
         {
             string interruptedPath = CurrentAssetPath;
             if (_currentRun != null)
@@ -305,7 +311,9 @@ namespace AstcTextureOptimizer.Editor
 
             _stopwatch.Stop();
             _state.status = status;
-            _state.reason = interruptedPath != null ? $"{reason}（処理中だった素材: {interruptedPath}）" : reason;
+            _state.SetReason(interruptedPath != null
+                ? reason + Loc.Text($"（処理中だった素材: {interruptedPath}）", $" (texture being processed: {interruptedPath})")
+                : reason);
             SaveState();
         }
 

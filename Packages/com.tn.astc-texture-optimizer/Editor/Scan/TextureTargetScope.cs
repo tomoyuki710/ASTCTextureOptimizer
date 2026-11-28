@@ -40,40 +40,40 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>判定に使った AssetDatabase パス（解決できない場合は null または入力値）。</summary>
         public string Path { get; }
 
-        public string Describe()
+        public LocText Describe()
         {
             switch (Reason)
             {
                 case ScopeRejectReason.None:
-                    return "対象範囲内";
+                    return Loc.Text("対象範囲内", "In scope");
                 case ScopeRejectReason.EmptyPath:
-                    return "パスが空";
+                    return Loc.Text("パスが空", "The path is empty");
                 case ScopeRejectReason.InvalidCharacters:
-                    return "パスに不正な文字を含む";
+                    return Loc.Text("パスに不正な文字を含む", "The path contains invalid characters");
                 case ScopeRejectReason.BackslashSeparator:
-                    return "不正な区切り文字（\\）を含む";
+                    return Loc.Text("不正な区切り文字（\\）を含む", "Contains an invalid separator (\\)");
                 case ScopeRejectReason.AbsolutePath:
-                    return "絶対パスは対象外";
+                    return Loc.Text("絶対パスは対象外", "Absolute paths are not applicable");
                 case ScopeRejectReason.RelativeSegment:
-                    return "相対参照（. / ..）を含む";
+                    return Loc.Text("相対参照（. / ..）を含む", "Contains a relative reference (. / ..)");
                 case ScopeRejectReason.EmptySegment:
-                    return "空のパス要素を含む";
+                    return Loc.Text("空のパス要素を含む", "Contains an empty path segment");
                 case ScopeRejectReason.OutsideAssets:
-                    return "Assets/ 外のため対象外（Packages/、Library/ 等）";
+                    return Loc.Text("Assets/ 外のため対象外（Packages/、Library/ 等）", "Not applicable because it is outside Assets/ (Packages/, Library/, etc.)");
                 case ScopeRejectReason.AssetsRootItself:
-                    return "Assets フォルダ自体はファイルではない";
+                    return Loc.Text("Assets フォルダ自体はファイルではない", "The Assets folder itself is not a file");
                 case ScopeRejectReason.ToolTemporaryFolder:
-                    return "ツールの一時評価フォルダは対象外";
+                    return Loc.Text("ツールの一時評価フォルダは対象外", "The tool's temporary evaluation folder is not applicable");
                 case ScopeRejectReason.UnknownGuid:
-                    return "GUID からパスを解決できない";
+                    return Loc.Text("GUID からパスを解決できない", "Cannot resolve the path from the GUID");
                 case ScopeRejectReason.GuidPathMismatch:
-                    return "GUID とパスの対応が一致しない";
+                    return Loc.Text("GUID とパスの対応が一致しない", "The GUID and the path do not match");
                 case ScopeRejectReason.FileNotFound:
-                    return "実ファイルが存在しない";
+                    return Loc.Text("実ファイルが存在しない", "The actual file does not exist");
                 case ScopeRejectReason.LinkOrReparsePoint:
-                    return "シンボリックリンク/ジャンクション経由のため対象外";
+                    return Loc.Text("シンボリックリンク/ジャンクション経由のため対象外", "Not applicable because it is reached through a symbolic link or junction");
                 case ScopeRejectReason.FileSystemCheckFailed:
-                    return "実ファイルの所在を安全に確認できない";
+                    return Loc.Text("実ファイルの所在を安全に確認できない", "Cannot safely confirm the location of the actual file");
                 default:
                     return Reason.ToString();
             }

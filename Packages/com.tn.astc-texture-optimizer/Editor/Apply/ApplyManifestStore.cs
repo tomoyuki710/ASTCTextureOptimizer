@@ -26,7 +26,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (string.IsNullOrEmpty(rootDirectory))
             {
-                throw new ArgumentException("保存先が空です。", nameof(rootDirectory));
+                throw new ArgumentException(Loc.T("保存先が空です。", "The save location is empty."), nameof(rootDirectory));
             }
 
             RootDirectory = Path.GetFullPath(rootDirectory);
@@ -61,14 +61,18 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (Exception exception) when (exception is ArgumentException || exception is IOException || exception is UnauthorizedAccessException)
             {
-                Debug.LogWarning($"[{nameof(ApplyManifestStore)}] 復元の記録を読めません: {path} ({exception.Message})");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(ApplyManifestStore)}] 復元の記録を読めません: {path} ({exception.Message})",
+                    $"[{nameof(ApplyManifestStore)}] Cannot read the revert record: {path} ({exception.Message})"));
                 return false;
             }
 
             bool isValid = loaded != null && loaded.schemaVersion == ApplyManifest.CurrentSchemaVersion && loaded.guid == guid;
             if (!isValid)
             {
-                Debug.LogWarning($"[{nameof(ApplyManifestStore)}] 復元の記録の内容が不正です: {path}");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(ApplyManifestStore)}] 復元の記録の内容が不正です: {path}",
+                    $"[{nameof(ApplyManifestStore)}] The revert record is invalid: {path}"));
                 return false;
             }
 
@@ -80,7 +84,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (manifest == null || !LocalCacheStore.IsValidGuid(manifest.guid))
             {
-                throw new ArgumentException("復元の記録の GUID が不正です。", nameof(manifest));
+                throw new ArgumentException(Loc.T("復元の記録の GUID が不正です。", "The GUID of the revert record is invalid."), nameof(manifest));
             }
 
             manifest.schemaVersion = ApplyManifest.CurrentSchemaVersion;
@@ -121,7 +125,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!LocalCacheStore.IsValidGuid(guid))
             {
-                throw new ArgumentException($"GUID の形式が不正です: {guid}", nameof(guid));
+                throw new ArgumentException(Loc.T($"GUID の形式が不正です: {guid}", $"Invalid GUID format: {guid}"), nameof(guid));
             }
 
             return Path.Combine(RootDirectory, guid + FileExtension);

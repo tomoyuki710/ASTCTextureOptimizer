@@ -1,3 +1,4 @@
+using System;
 using UnityEditor;
 using UnityEngine;
 
@@ -6,9 +7,19 @@ namespace AstcTextureOptimizer.Editor
     /// <summary>結果一覧のステータス表示（色付きの見出し）。推奨・現行維持などを一目で区別できるようにする。</summary>
     public static class StatusBadge
     {
-        public const float Width = 72f;
+        /// <summary>日本語のときの幅。</summary>
+        private const float JapaneseWidth = 72f;
+
+        /// <summary>英語のときに、最も長いラベルの左右に足す余白（合計）。</summary>
+        private const float EnglishPadding = 12f;
 
         private static GUIStyle _style;
+
+        /// <summary>英語のときの幅（最も長いラベルに合わせる。初めて使うときに測る）。</summary>
+        private static float _englishWidth;
+
+        /// <summary>バッジの幅。英語はラベルが長いので、最も長いラベルが切れない幅にする。</summary>
+        public static float Width => Loc.IsEnglish ? GetEnglishWidth() : JapaneseWidth;
 
         private static GUIStyle Style
         {
@@ -60,26 +71,47 @@ namespace AstcTextureOptimizer.Editor
             switch (status)
             {
                 case OptimizationStatus.Recommend:
-                    return "推奨";
+                    return Loc.T("推奨", "Recommended");
                 case OptimizationStatus.KeepCurrent:
-                    return "現行維持";
+                    return Loc.T("現行維持", "Keep current");
                 case OptimizationStatus.ReviewRequired:
-                    return "要確認";
+                    return Loc.T("要確認", "Check needed");
                 case OptimizationStatus.NotApplicable:
-                    return "対象外";
+                    return Loc.T("対象外", "Not applicable");
                 case OptimizationStatus.Compared:
-                    return "比較のみ";
+                    return Loc.T("比較のみ", "Compare only");
                 case OptimizationStatus.Cancelled:
-                    return "中断";
+                    return Loc.T("中断", "Interrupted");
                 case OptimizationStatus.Failed:
-                    return "失敗";
+                    return Loc.T("失敗", "Failed");
                 case OptimizationStatus.NotAnalyzed:
-                    return "未解析";
+                    return Loc.T("未解析", "Not analyzed");
                 case OptimizationStatus.ImproveQuality:
-                    return "画質改善";
+                    return Loc.T("画質改善", "Improve quality");
                 default:
                     return status.ToString();
             }
+        }
+
+        /// <summary>
+        /// 英語のラベルのうち最も長いものの幅に余白を足す（日本語の幅より狭くはしない）。
+        /// 英語で表示しているときだけ呼ぶこと（ラベルは今の言語で測る）。GUI の描画中に呼ぶこと。
+        /// </summary>
+        private static float GetEnglishWidth()
+        {
+            if (_englishWidth > 0f)
+            {
+                return _englishWidth;
+            }
+
+            float width = JapaneseWidth;
+            foreach (OptimizationStatus status in (OptimizationStatus[])Enum.GetValues(typeof(OptimizationStatus)))
+            {
+                width = Mathf.Max(width, Style.CalcSize(new GUIContent(GetLabel(status))).x + EnglishPadding);
+            }
+
+            _englishWidth = Mathf.Ceil(width);
+            return _englishWidth;
         }
 
         private static Color GetColor(OptimizationStatus status)

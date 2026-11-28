@@ -32,10 +32,12 @@ namespace AstcTextureOptimizer.Editor
         {
             if (target.Source != PreviewSource.Candidate)
             {
-                return target.Source == PreviewSource.Current ? $"現行（{result.CurrentFormat}）" : target.DisplayName;
+                return target.Source == PreviewSource.Current
+                    ? Loc.T($"現行（{result.CurrentFormat}）", $"Current ({result.CurrentFormat})")
+                    : target.DisplayName;
             }
 
-            string recommended = result.Recommended.HasValue && result.Recommended.Value.Equals(target.Candidate) ? " ★推奨" : string.Empty;
+            string recommended = result.Recommended.HasValue && result.Recommended.Value.Equals(target.Candidate) ? Loc.T(" ★推奨", " ★Recommended") : string.Empty;
             return $"{target.DisplayName} [{DescribeOutcome(FindRecord(result, target.Candidate))}]{recommended}";
         }
 
@@ -56,15 +58,15 @@ namespace AstcTextureOptimizer.Editor
             switch (usage)
             {
                 case TextureUsage.Color:
-                    return "色";
+                    return Loc.T("色", "Color");
                 case TextureUsage.ColorWithAlpha:
-                    return "色（アルファ付き）";
+                    return Loc.T("色（アルファ付き）", "Color (with alpha)");
                 case TextureUsage.NormalMap:
-                    return "法線マップ";
+                    return Loc.T("法線マップ", "Normal map");
                 case TextureUsage.LinearData:
-                    return "データ（Linear）";
+                    return Loc.T("データ（Linear）", "Data (Linear)");
                 default:
-                    return "対象外";
+                    return Loc.T("対象外", "Not applicable");
             }
         }
 
@@ -146,21 +148,21 @@ namespace AstcTextureOptimizer.Editor
         {
             if (record == null)
             {
-                return "未評価";
+                return Loc.T("未評価", "Not evaluated");
             }
 
             switch (record.Outcome)
             {
                 case CandidateOutcome.Passed:
-                    return "合格";
+                    return Loc.T("合格", "Passed");
                 case CandidateOutcome.Rejected:
-                    return "不合格";
+                    return Loc.T("不合格", "Rejected");
                 case CandidateOutcome.Undeterminable:
-                    return "判定不能";
+                    return Loc.T("判定不能", "Undeterminable");
                 case CandidateOutcome.Failed:
-                    return "失敗";
+                    return Loc.T("失敗", "Failed");
                 default:
-                    return "未評価";
+                    return Loc.T("未評価", "Not evaluated");
             }
         }
     }

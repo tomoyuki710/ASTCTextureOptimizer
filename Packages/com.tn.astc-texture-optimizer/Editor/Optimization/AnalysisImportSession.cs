@@ -152,7 +152,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (Reference == null)
             {
-                throw new InvalidOperationException("非圧縮参照が準備されていない。");
+                throw new InvalidOperationException(Loc.T("非圧縮参照が準備されていない。", "The uncompressed reference is not prepared."));
             }
         }
 
@@ -190,7 +190,7 @@ namespace AstcTextureOptimizer.Editor
                 Progress?.Invoke(new AnalysisProgressInfo
                 {
                     AssetPath = AssetPath,
-                    Stage = "候補の圧縮・復号・画質評価",
+                    Stage = Loc.T("候補の圧縮・復号・画質評価", "Compressing, decoding and evaluating a candidate"),
                     Candidate = candidate.Format.Name,
                     CandidateIndex = _evaluatedCount,
                     CandidateLimit = CandidateLimit,
@@ -198,25 +198,25 @@ namespace AstcTextureOptimizer.Editor
                 ImportedTexture imported = _session.ImportCandidate(candidate);
                 if (imported.Format != candidate.Format.TextureFormat)
                 {
-                    return Fail(candidate, payloadBytes, $"インポート後の形式が要求と異なる（{imported.Format}）");
+                    return Fail(candidate, payloadBytes, Loc.Text($"インポート後の形式が要求と異なる（{imported.Format}）", $"The format after import differs from the requested one ({imported.Format})"));
                 }
 
                 bool isLayoutSame = imported.Width == _session.ReferenceWidth && imported.Height == _session.ReferenceHeight && imported.MipCount == _session.ReferenceMipCount;
                 if (!isLayoutSame || imported.IsSrgb != _session.IsReferenceSrgb)
                 {
-                    return Fail(candidate, payloadBytes, "寸法・mip・色空間が参照と一致しない");
+                    return Fail(candidate, payloadBytes, Loc.Text("寸法・mip・色空間が参照と一致しない", "The dimensions, mip or color space do not match the reference"));
                 }
 
                 if (imported.TotalBytes != payloadBytes)
                 {
-                    return Fail(candidate, payloadBytes, $"実ペイロード {imported.TotalBytes} が計算値 {payloadBytes} と異なる");
+                    return Fail(candidate, payloadBytes, Loc.Text($"実ペイロード {imported.TotalBytes} が計算値 {payloadBytes} と異なる", $"The actual payload {imported.TotalBytes} differs from the calculated {payloadBytes}"));
                 }
 
                 List<DecodedMip> mips = _session.DecodeAllMips(imported);
                 return _session.EvaluateMetrics(mips, candidate, payloadBytes, _cutoffs);
             }
 
-            private CandidateMetrics Fail(CompressionCandidate candidate, long payloadBytes, string reason)
+            private CandidateMetrics Fail(CompressionCandidate candidate, long payloadBytes, LocText reason)
             {
                 return CandidateMetrics.CreateFailed(candidate, payloadBytes, _session.Reference.Usage, reason);
             }

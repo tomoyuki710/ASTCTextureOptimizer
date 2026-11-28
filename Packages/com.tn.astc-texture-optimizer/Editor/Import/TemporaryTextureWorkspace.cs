@@ -54,7 +54,9 @@ namespace AstcTextureOptimizer.Editor
             ScopeCheckResult scope = TextureTargetScope.ResolveGuid(sourceGuid);
             if (!scope.IsInScope)
             {
-                throw new InvalidOperationException($"対象範囲外のアセットは複製できません: {scope.Path} ({scope.Describe()})");
+                throw new InvalidOperationException(Loc.T(
+                    $"対象範囲外のアセットは複製できません: {scope.Path} ({scope.Describe()})",
+                    $"Cannot copy an asset that is out of scope: {scope.Path} ({scope.Describe()})"));
             }
 
             _copyCount++;
@@ -89,7 +91,9 @@ namespace AstcTextureOptimizer.Editor
             bool isOwned = File.Exists(markerPath) && File.ReadAllText(markerPath) == SessionId;
             if (!isOwned)
             {
-                Debug.LogWarning($"[{nameof(TemporaryTextureWorkspace)}] 所有マーカーを確認できないため削除しません: {SessionFolder}");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(TemporaryTextureWorkspace)}] 所有マーカーを確認できないため削除しません: {SessionFolder}",
+                    $"[{nameof(TemporaryTextureWorkspace)}] Not deleted because the ownership marker cannot be confirmed: {SessionFolder}"));
                 return;
             }
 

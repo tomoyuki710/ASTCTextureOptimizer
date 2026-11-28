@@ -44,13 +44,15 @@ namespace AstcTextureOptimizer.Editor
 
                 if (AssetDatabase.GetMainAssetTypeAtPath(scope.Path) != typeof(Texture2D))
                 {
-                    result.Excluded.Add($"{path}: Texture2D ではない");
+                    result.Excluded.Add(Loc.T($"{path}: Texture2D ではない", $"{path}: not a Texture2D"));
                     continue;
                 }
 
                 if (!TextureTargetScope.HasTextureImporter(scope.Path))
                 {
-                    result.Excluded.Add($"{path}: Import 設定を持つ画像ファイルではない（スクリプトで作った Texture2D など）");
+                    result.Excluded.Add(Loc.T(
+                        $"{path}: Import 設定を持つ画像ファイルではない（スクリプトで作った Texture2D など）",
+                        $"{path}: not an image file with Import settings (such as a Texture2D created by a script)"));
                     continue;
                 }
 
@@ -68,7 +70,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (!TextureTargetScope.IsValidSearchFolder(folder))
             {
-                result.Excluded.Add($"{folder}: Assets/ 外のフォルダは対象外");
+                result.Excluded.Add(Loc.T($"{folder}: Assets/ 外のフォルダは対象外", $"{folder}: folders outside Assets/ are not applicable"));
                 return;
             }
 

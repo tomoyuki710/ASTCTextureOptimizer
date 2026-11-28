@@ -14,7 +14,7 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (baseline.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("現行の評価に失敗: " + baseline.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("現行の評価に失敗: ", "Failed to evaluate the current settings: ") + baseline.FailureReason);
                 return verdict;
             }
 
@@ -22,7 +22,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 if (ColorChecks.IsJudgedMip(mip.MipLevel, profile))
                 {
-                    ColorChecks.CheckAbsolute(mip, profile, $"現行 mip {mip.MipLevel}", verdict);
+                    ColorChecks.CheckAbsolute(mip, profile, Loc.Text($"現行 mip {mip.MipLevel}", $"Current mip {mip.MipLevel}"), verdict);
                 }
             }
 
@@ -34,13 +34,13 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (candidate.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("評価失敗: " + candidate.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("評価失敗: ", "Evaluation failed: ") + candidate.FailureReason);
                 return verdict;
             }
 
             if (candidate.ColorMips.Count != baseline.ColorMips.Count)
             {
-                verdict.MarkUndeterminable("現行と mip 数が異なる");
+                verdict.MarkUndeterminable(Loc.Text("現行と mip 数が異なる", "The mip count differs from the current settings"));
                 return verdict;
             }
 
@@ -78,7 +78,7 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>絶対閾値（小さい mip では適用しない）と現行比の閾値をまとめて判定する。</summary>
-        public static void Check(MipColorMetrics candidate, MipColorMetrics baseline, QualityProfile profile, string label, PolicyVerdict verdict)
+        public static void Check(MipColorMetrics candidate, MipColorMetrics baseline, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             bool isAbsoluteMip = IsAbsoluteMip(candidate.Width, candidate.Height, profile);
             if (isAbsoluteMip)
@@ -92,13 +92,17 @@ namespace AstcTextureOptimizer.Editor
                 double meanIncrease = candidate.MeanDeltaE - baseline.MeanDeltaE;
                 if (meanIncrease > profile.SmallMipMeanDeltaEIncreaseMax)
                 {
-                    verdict.Fail($"{label}（小 mip）: 平均 ΔE の現行比増加 {Format(meanIncrease)} > {Format(profile.SmallMipMeanDeltaEIncreaseMax)}");
+                    verdict.Fail(label + Loc.Text(
+                        $"（小 mip）: 平均 ΔE の現行比増加 {Format(meanIncrease)} > {Format(profile.SmallMipMeanDeltaEIncreaseMax)}",
+                        $" (small mip): mean ΔE increase vs. current {Format(meanIncrease)} > {Format(profile.SmallMipMeanDeltaEIncreaseMax)}"));
                 }
 
                 double p99Increase = candidate.P99DeltaE - baseline.P99DeltaE;
                 if (p99Increase > profile.ColorP99IncreaseMax)
                 {
-                    verdict.Fail($"{label}（小 mip）: p99 ΔE の現行比増加 {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}");
+                    verdict.Fail(label + Loc.Text(
+                        $"（小 mip）: p99 ΔE の現行比増加 {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}",
+                        $" (small mip): p99 ΔE increase vs. current {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}"));
                 }
             }
 
@@ -106,11 +110,13 @@ namespace AstcTextureOptimizer.Editor
             if (isEdgeRisk && candidate.MipLevel == 0)
             {
                 // 使う人に見せる文なので、指標名・mip 番号・タイル数は書かない（同じ文は呼び出し側で 1 つにまとめられる）。
-                verdict.Warnings.Add("文字や細い線、くっきりした境目が多い画像のため、数値の評価では劣化を見落とす可能性がある（「比較」で目で確認することを推奨）");
+                verdict.Warnings.Add(Loc.Text(
+                    "文字や細い線、くっきりした境目が多い画像のため、数値の評価では劣化を見落とす可能性がある（「比較」で目で確認することを推奨）",
+                    "The image has many letters, thin lines or sharp edges, so the numeric evaluation may miss degradation (checking it visually in \"Compare\" is recommended)"));
             }
         }
 
-        public static void CheckAbsolute(MipColorMetrics metrics, QualityProfile profile, string label, PolicyVerdict verdict)
+        public static void CheckAbsolute(MipColorMetrics metrics, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             if (!IsAbsoluteMip(metrics.Width, metrics.Height, profile))
             {
@@ -119,26 +125,30 @@ namespace AstcTextureOptimizer.Editor
 
             if (metrics.Ssim.HasValue && metrics.Ssim.Value < profile.ColorSsimMin)
             {
-                verdict.Fail($"{label}: SSIM {Format(metrics.Ssim.Value)} < {Format(profile.ColorSsimMin)}");
+                verdict.Fail(label + $": SSIM {Format(metrics.Ssim.Value)} < {Format(profile.ColorSsimMin)}");
             }
 
             if (metrics.MeanDeltaE > profile.ColorMeanDeltaEMax)
             {
-                verdict.Fail($"{label}: 平均 ΔE2000 {Format(metrics.MeanDeltaE)} > {Format(profile.ColorMeanDeltaEMax)}");
+                verdict.Fail(label + Loc.Text(
+                    $": 平均 ΔE2000 {Format(metrics.MeanDeltaE)} > {Format(profile.ColorMeanDeltaEMax)}",
+                    $": mean ΔE2000 {Format(metrics.MeanDeltaE)} > {Format(profile.ColorMeanDeltaEMax)}"));
             }
 
             if (metrics.P99DeltaE > profile.ColorP99DeltaEMax)
             {
-                verdict.Fail($"{label}: p99 ΔE2000 {Format(metrics.P99DeltaE)} > {Format(profile.ColorP99DeltaEMax)}");
+                verdict.Fail(label + $": p99 ΔE2000 {Format(metrics.P99DeltaE)} > {Format(profile.ColorP99DeltaEMax)}");
             }
 
             if (metrics.MinTileSsim.HasValue && metrics.MinTileSsim.Value < profile.ColorTileSsimMin)
             {
-                verdict.Fail($"{label}: 局所タイル SSIM {Format(metrics.MinTileSsim.Value)} < {Format(profile.ColorTileSsimMin)}（タイル {metrics.TileSize}px）");
+                verdict.Fail(label + Loc.Text(
+                    $": 局所タイル SSIM {Format(metrics.MinTileSsim.Value)} < {Format(profile.ColorTileSsimMin)}（タイル {metrics.TileSize}px）",
+                    $": local tile SSIM {Format(metrics.MinTileSsim.Value)} < {Format(profile.ColorTileSsimMin)} (tile {metrics.TileSize}px)"));
             }
         }
 
-        private static void CheckRelative(MipColorMetrics candidate, MipColorMetrics baseline, QualityProfile profile, string label, PolicyVerdict verdict)
+        private static void CheckRelative(MipColorMetrics candidate, MipColorMetrics baseline, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             bool hasBothSsim = candidate.Ssim.HasValue && baseline.Ssim.HasValue;
             if (hasBothSsim)
@@ -146,14 +156,18 @@ namespace AstcTextureOptimizer.Editor
                 double drop = baseline.Ssim.Value - candidate.Ssim.Value;
                 if (drop > profile.ColorSsimDropMax)
                 {
-                    verdict.Fail($"{label}: SSIM の現行比低下 {Format(drop)} > {Format(profile.ColorSsimDropMax)}");
+                    verdict.Fail(label + Loc.Text(
+                        $": SSIM の現行比低下 {Format(drop)} > {Format(profile.ColorSsimDropMax)}",
+                        $": SSIM drop vs. current {Format(drop)} > {Format(profile.ColorSsimDropMax)}"));
                 }
             }
 
             double p99Increase = candidate.P99DeltaE - baseline.P99DeltaE;
             if (p99Increase > profile.ColorP99IncreaseMax)
             {
-                verdict.Fail($"{label}: p99 ΔE2000 の現行比増加 {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}");
+                verdict.Fail(label + Loc.Text(
+                    $": p99 ΔE2000 の現行比増加 {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}",
+                    $": p99 ΔE2000 increase vs. current {Format(p99Increase)} > {Format(profile.ColorP99IncreaseMax)}"));
             }
         }
 

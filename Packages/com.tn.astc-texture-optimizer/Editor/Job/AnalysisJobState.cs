@@ -43,8 +43,29 @@ namespace AstcTextureOptimizer.Editor
         public string jobId;
         public AnalysisJobStatus status;
         public string reason;
+
+        /// <summary>reason の英語（古い状態ファイルには無い。無ければ reason を使う）。</summary>
+        public string reasonEn;
         public string startedAtUtc;
         public string updatedAtUtc;
+
+        /// <summary>理由を日本語・英語の両方で設定する。</summary>
+        public void SetReason(LocText text)
+        {
+            reason = text?.Ja;
+            reasonEn = text?.En;
+        }
+
+        /// <summary>理由（今の言語で表示できる形）。英語の欄が無い古い状態ファイルは、日本語の欄を両方に使う。</summary>
+        public LocText GetReason()
+        {
+            if (reason == null)
+            {
+                return null;
+            }
+
+            return new LocText(reason, string.IsNullOrEmpty(reasonEn) ? reason : reasonEn);
+        }
 
         /// <summary>処理の種類（古い状態ファイルには無いので既定の Analyze になる）。</summary>
         public AnalysisJobMode mode = AnalysisJobMode.Analyze;
@@ -83,7 +104,7 @@ namespace AstcTextureOptimizer.Editor
         {
             if (string.IsNullOrEmpty(path))
             {
-                throw new ArgumentException("状態ファイルのパスが空です。", nameof(path));
+                throw new ArgumentException(Loc.T("状態ファイルのパスが空です。", "The state file path is empty."), nameof(path));
             }
 
             Path = System.IO.Path.GetFullPath(path);
@@ -112,7 +133,9 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (Exception exception) when (exception is ArgumentException || exception is IOException || exception is UnauthorizedAccessException)
             {
-                Debug.LogWarning($"[{nameof(AnalysisJobStateStore)}] ジョブの状態ファイルを読めないため、ジョブなしとして扱います: {Path} ({exception.Message})");
+                Debug.LogWarning(Loc.T(
+                    $"[{nameof(AnalysisJobStateStore)}] ジョブの状態ファイルを読めないため、ジョブなしとして扱います: {Path} ({exception.Message})",
+                    $"[{nameof(AnalysisJobStateStore)}] Cannot read the job state file, so treating it as no job: {Path} ({exception.Message})"));
                 return false;
             }
 

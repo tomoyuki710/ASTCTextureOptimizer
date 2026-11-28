@@ -123,7 +123,7 @@ namespace AstcTextureOptimizer.Editor
             if (baselineVerdict.Outcome == PolicyOutcome.Undeterminable)
             {
                 result.Status = OptimizationStatus.ReviewRequired;
-                result.Reason = "現行の画質を判定できない: " + string.Join(" / ", baselineVerdict.Reasons);
+                result.Reason = Loc.Text("現行の画質を判定できない: ", "Cannot judge the quality of the current settings: ") + LocText.Join(" / ", baselineVerdict.Reasons);
                 yield break;
             }
 
@@ -153,13 +153,13 @@ namespace AstcTextureOptimizer.Editor
                 long bytes = group.Key;
                 if (isFound)
                 {
-                    AddNotEvaluated(result, group, bytes, "より小さい容量で合格候補あり");
+                    AddNotEvaluated(result, group, bytes, Loc.Text("より小さい容量で合格候補あり", "A candidate with a smaller size passed"));
                     continue;
                 }
 
                 if (bytes >= result.CurrentBytes)
                 {
-                    AddNotEvaluated(result, group, bytes, "現行以上の容量のため評価しない（容量を減らせる形式だけを探す）");
+                    AddNotEvaluated(result, group, bytes, Loc.Text("現行以上の容量のため評価しない（容量を減らせる形式だけを探す）", "Not evaluated because the size is not smaller than the current settings (only formats that reduce the size are searched)"));
                     continue;
                 }
 
@@ -176,7 +176,7 @@ namespace AstcTextureOptimizer.Editor
 
                     if (settings.FastestPassing && passing.Count > 0)
                     {
-                        AddNotEvaluated(result, new[] { candidate }, bytes, "Fastest Passing: 同容量で先に合格した候補あり");
+                        AddNotEvaluated(result, new[] { candidate }, bytes, Loc.Text("Fastest Passing: 同容量で先に合格した候補あり", "Fastest Passing: another candidate of the same size passed first"));
                         continue;
                     }
 
@@ -208,21 +208,21 @@ namespace AstcTextureOptimizer.Editor
                 result.Recommended = selected.Candidate;
                 result.RecommendedBytes = selected.PayloadBytes;
                 result.Reason = settings.FastestPassing
-                    ? "合格した最小容量の候補（Fastest Passing: 速度優先）"
-                    : "画質の基準を満たす形式のうち、最も容量が小さいもの";
-                foreach (string warning in selected.Metrics != null ? policy.Evaluate(selected.Metrics, baseline, profile).Warnings : new List<string>())
+                    ? Loc.Text("合格した最小容量の候補（Fastest Passing: 速度優先）", "The smallest passing candidate (Fastest Passing: speed first)")
+                    : Loc.Text("画質の基準を満たす形式のうち、最も容量が小さいもの", "The smallest format that meets the quality level");
+                foreach (LocText warning in selected.Metrics != null ? policy.Evaluate(selected.Metrics, baseline, profile).Warnings : new List<LocText>())
                 {
                     AddWarning(result, warning);
                 }
 
                 if (hasUndeterminable)
                 {
-                    AddWarning(result, "より小さい形式に、自動では判定できないものがある（要確認）");
+                    AddWarning(result, Loc.Text("より小さい形式に、自動では判定できないものがある（要確認）", "Some smaller formats cannot be judged automatically (check needed)"));
                 }
 
                 if (hasMissing)
                 {
-                    AddWarning(result, "より小さい形式に未評価のものがある（解析し直すと、もっと小さい形式が推奨される可能性がある）");
+                    AddWarning(result, Loc.Text("より小さい形式に未評価のものがある（解析し直すと、もっと小さい形式が推奨される可能性がある）", "Some smaller formats are not evaluated (a smaller format may be recommended after another analysis)"));
                 }
             }
 
@@ -235,19 +235,23 @@ namespace AstcTextureOptimizer.Editor
             {
                 // 未評価の候補が合格する可能性があるため、現行維持とは判断しない。
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "この基準で判定するための測定値が足りない。「選択した素材を解析」で測ると判定できる";
+                result.Reason = Loc.Text(
+                    "この基準で判定するための測定値が足りない。「選択した素材を解析」で測ると判定できる",
+                    "Not enough measurements to judge with this quality level. Measure with \"Analyze selected\" to judge");
                 yield break;
             }
 
             if (hasUndeterminable)
             {
                 result.Status = OptimizationStatus.ReviewRequired;
-                result.Reason = "合格候補がなく、判定不能の候補がある";
+                result.Reason = Loc.Text("合格候補がなく、判定不能の候補がある", "No candidate passed, and some candidates are undeterminable");
                 yield break;
             }
 
             result.Status = OptimizationStatus.KeepCurrent;
-            result.Reason = hasSmallerGroup ? "今より小さい形式は、どれも画質の基準を満たさない" : "今より小さい形式がない";
+            result.Reason = hasSmallerGroup
+                ? Loc.Text("今より小さい形式は、どれも画質の基準を満たさない", "No smaller format meets the quality level")
+                : Loc.Text("今より小さい形式がない", "There is no smaller format");
         }
 
         /// <summary>
@@ -310,13 +314,13 @@ namespace AstcTextureOptimizer.Editor
                 long bytes = group.Key;
                 if (bytes < result.CurrentBytes)
                 {
-                    AddNotEvaluated(result, group, bytes, "今の設定が基準外のため、今より小さい形式は評価しない");
+                    AddNotEvaluated(result, group, bytes, Loc.Text("今の設定が基準外のため、今より小さい形式は評価しない", "Smaller formats are not evaluated because the current settings do not meet the quality level"));
                     continue;
                 }
 
                 if (isFound)
                 {
-                    AddNotEvaluated(result, group, bytes, "より小さい容量で基準を満たす形式あり");
+                    AddNotEvaluated(result, group, bytes, Loc.Text("より小さい容量で基準を満たす形式あり", "A format with a smaller size meets the quality level"));
                     continue;
                 }
 
@@ -325,7 +329,7 @@ namespace AstcTextureOptimizer.Editor
                 {
                     if (IsCurrentSetting(result, candidate))
                     {
-                        AddNotEvaluated(result, new[] { candidate }, bytes, "今の設定と同じ");
+                        AddNotEvaluated(result, new[] { candidate }, bytes, Loc.Text("今の設定と同じ", "Same as the current settings"));
                         continue;
                     }
 
@@ -371,19 +375,25 @@ namespace AstcTextureOptimizer.Editor
             if (hasMissing)
             {
                 result.Status = OptimizationStatus.NotAnalyzed;
-                result.Reason = "今の設定では元画像との差が基準を超えている。基準を満たす形式を探すための測定値が足りない。「選択した素材を解析」で測ると判定できる";
+                result.Reason = Loc.Text(
+                    "今の設定では元画像との差が基準を超えている。基準を満たす形式を探すための測定値が足りない。「選択した素材を解析」で測ると判定できる",
+                    "With the current settings, the difference from the original image exceeds the quality level. Not enough measurements to find a format that meets the quality level. Measure with \"Analyze selected\" to judge");
                 yield break;
             }
 
             if (hasUndeterminable)
             {
                 result.Status = OptimizationStatus.ReviewRequired;
-                result.Reason = "今の設定では元画像との差が基準を超えている。自動では判定できない形式がある";
+                result.Reason = Loc.Text(
+                    "今の設定では元画像との差が基準を超えている。自動では判定できない形式がある",
+                    "With the current settings, the difference from the original image exceeds the quality level. Some formats cannot be judged automatically");
                 yield break;
             }
 
             result.Status = OptimizationStatus.KeepCurrent;
-            result.Reason = "今の設定では元画像との差が基準を超えており、どの形式でも基準を満たさないため、今の設定を維持";
+            result.Reason = Loc.Text(
+                "今の設定では元画像との差が基準を超えており、どの形式でも基準を満たさないため、今の設定を維持",
+                "With the current settings, the difference from the original image exceeds the quality level, but no format meets it, so the current settings are kept");
         }
 
         private static bool IsCurrentSetting(OptimizationResult result, CompressionCandidate candidate)
@@ -391,18 +401,20 @@ namespace AstcTextureOptimizer.Editor
             return candidate.Format.Name == result.CurrentFormat && (int)candidate.Quality == result.CurrentQuality;
         }
 
-        private static string DescribeImprovement(OptimizationResult result, CandidateRecord selected)
+        private static LocText DescribeImprovement(OptimizationResult result, CandidateRecord selected)
         {
-            const string prefix = "今の設定では元画像との差が基準を超えている。";
+            LocText prefix = Loc.Text("今の設定では元画像との差が基準を超えている。", "With the current settings, the difference from the original image exceeds the quality level. ");
             string format = selected.Candidate.Format.Name;
             if (selected.PayloadBytes <= result.CurrentBytes)
             {
                 // ASTC はブロックサイズごとに容量が異なるので、同じ容量 = 同じ形式（圧縮の品質だけが違う）。
-                return $"{prefix}同じ形式（{format}）のまま、圧縮を画質優先にすると基準を満たす（容量は変わらない）";
+                return prefix + Loc.Text(
+                    $"同じ形式（{format}）のまま、圧縮を画質優先にすると基準を満たす（容量は変わらない）",
+                    $"Keeping the same format ({format}) and compressing for quality meets the quality level (the size does not change)");
             }
 
             double percent = result.CurrentBytes > 0 ? (selected.PayloadBytes - result.CurrentBytes) * 100.0 / result.CurrentBytes : 0;
-            return $"{prefix}{format} にすると基準を満たす（容量 +{percent:0.#}%）";
+            return prefix + Loc.Text($"{format} にすると基準を満たす（容量 +{percent:0.#}%）", $"{format} meets the quality level (size +{percent:0.#}%)");
         }
 
         /// <summary>
@@ -421,7 +433,9 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict baselineVerdict = policy.CheckBaseline(baseline, profile);
             if (baselineVerdict.Outcome != PolicyOutcome.Pass)
             {
-                AddWarning(result, "今の設定でも元画像との差が基準を超えている（Compare のため候補は評価する）");
+                AddWarning(result, Loc.Text(
+                    "今の設定でも元画像との差が基準を超えている（Compare のため候補は評価する）",
+                    "Even with the current settings, the difference from the original image exceeds the quality level (candidates are evaluated for Compare)"));
                 result.Diagnostics.AddRange(baselineVerdict.Reasons);
             }
 
@@ -462,8 +476,12 @@ namespace AstcTextureOptimizer.Editor
             result.Recommended = null;
             result.ReferenceRecommendation = reference?.Candidate;
             result.Reason = reference != null
-                ? $"Compare: {result.Candidates.Count} 候補を評価（参考: 現行より小さい合格候補の最小は {reference.Candidate.Format.Name}。推奨・設定変更はしない）"
-                : $"Compare: {result.Candidates.Count} 候補を評価（現行より小さい合格候補なし。推奨・設定変更はしない）";
+                ? Loc.Text(
+                    $"Compare: {result.Candidates.Count} 候補を評価（参考: 現行より小さい合格候補の最小は {reference.Candidate.Format.Name}。推奨・設定変更はしない）",
+                    $"Compare: evaluated {result.Candidates.Count} candidates (for reference, the smallest passing candidate smaller than the current settings is {reference.Candidate.Format.Name}. No recommendation or settings change)")
+                : Loc.Text(
+                    $"Compare: {result.Candidates.Count} 候補を評価（現行より小さい合格候補なし。推奨・設定変更はしない）",
+                    $"Compare: evaluated {result.Candidates.Count} candidates (no passing candidate smaller than the current settings. No recommendation or settings change)");
         }
 
         private static List<CompressionCandidate> OrderWithinGroup(IEnumerable<CompressionCandidate> group, SearchSettings settings)
@@ -603,17 +621,17 @@ namespace AstcTextureOptimizer.Editor
                 {
                     if (!recorded.Contains(candidate))
                     {
-                        AddNotEvaluated(result, new[] { candidate }, group.Key, "キャンセル");
+                        AddNotEvaluated(result, new[] { candidate }, group.Key, Loc.Text("キャンセル", "Cancelled"));
                     }
                 }
             }
 
             result.Status = OptimizationStatus.Cancelled;
             result.Recommended = null;
-            result.Reason = $"キャンセルされた（{firstPending.Format.Name} 以降は未評価）";
+            result.Reason = Loc.Text($"キャンセルされた（{firstPending.Format.Name} 以降は未評価）", $"Cancelled ({firstPending.Format.Name} and later are not evaluated)");
         }
 
-        private static void AddNotEvaluated(OptimizationResult result, IEnumerable<CompressionCandidate> candidates, long bytes, string reason)
+        private static void AddNotEvaluated(OptimizationResult result, IEnumerable<CompressionCandidate> candidates, long bytes, LocText reason)
         {
             foreach (CompressionCandidate candidate in candidates)
             {
@@ -628,7 +646,7 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        private static void AddWarning(OptimizationResult result, string warning)
+        private static void AddWarning(OptimizationResult result, LocText warning)
         {
             if (!result.Warnings.Contains(warning))
             {

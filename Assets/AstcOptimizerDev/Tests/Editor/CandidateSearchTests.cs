@@ -203,7 +203,7 @@ namespace AstcOptimizerDev.Tests
             OptimizationResult result = Run(evaluator, CreateResult(AstcBlockFormat.Astc6x6));
             Assert.AreEqual(OptimizationStatus.Recommend, result.Status, result.Reason);
             Assert.AreEqual(CandidateOutcome.NotEvaluated, OutcomeOf(result, AstcBlockFormat.Astc4x4, CompressorQuality.Best), "探索では評価しない形式");
-            string reason = result.Reason;
+            LocText reason = result.Reason;
 
             evaluator.WithMean(AstcBlockFormat.Astc4x4, CompressorQuality.Best, 0.25);
             CandidateRecord record = CandidateSearch.EvaluateAdditional(

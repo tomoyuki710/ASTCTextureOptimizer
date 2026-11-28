@@ -86,7 +86,7 @@ namespace AstcTextureOptimizer.Editor
         /// 参照（非圧縮インポート結果）の並びが、想定した規約どおりか確かめる。違えば理由を返し、合っていれば null。
         /// DXT5nm では Unity が非圧縮の法線を (1, y, y, x) に並べ替えるので、R はすべて 255 になる（Phase 1 の実測）。
         /// </summary>
-        public static string CheckReferenceLayout(DecodedMip mip, NormalMapEncoding encoding)
+        public static LocText CheckReferenceLayout(DecodedMip mip, NormalMapEncoding encoding)
         {
             if (encoding != NormalMapEncoding.DXT5nm)
             {
@@ -98,7 +98,9 @@ namespace AstcTextureOptimizer.Editor
             {
                 if (rgba[i] != 255)
                 {
-                    return "法線マップの非圧縮版の並びが想定と違う（DXT5nm では R がすべて 255 になるはず）ため、法線として正しく評価できない";
+                    return Loc.Text(
+                        "法線マップの非圧縮版の並びが想定と違う（DXT5nm では R がすべて 255 になるはず）ため、法線として正しく評価できない",
+                        "The channel layout of the uncompressed normal map differs from the expected one (with DXT5nm, R should always be 255), so it cannot be evaluated correctly as normals");
                 }
             }
 

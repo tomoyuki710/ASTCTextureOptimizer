@@ -27,7 +27,7 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (baseline.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("現行の評価に失敗: " + baseline.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("現行の評価に失敗: ", "Failed to evaluate the current settings: ") + baseline.FailureReason);
                 return verdict;
             }
 
@@ -38,12 +38,12 @@ namespace AstcTextureOptimizer.Editor
                     continue;
                 }
 
-                string label = $"現行 mip {mip.MipLevel}";
+                LocText label = Loc.Text($"現行 mip {mip.MipLevel}", $"Current mip {mip.MipLevel}");
                 CheckAlphaAbsolute(mip, profile, label, verdict);
                 CheckCutoffsAbsolute(mip, profile, label, verdict);
                 foreach (CompositeMetrics composite in mip.Composites)
                 {
-                    ColorChecks.CheckAbsolute(composite.Color, profile, $"{label} 合成({composite.Background})", verdict);
+                    ColorChecks.CheckAbsolute(composite.Color, profile, label + Loc.Text($" 合成({composite.Background})", $" composite ({composite.Background})"), verdict);
                 }
             }
 
@@ -55,13 +55,13 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict verdict = new PolicyVerdict();
             if (candidate.Status != CandidateEvaluationStatus.Evaluated)
             {
-                verdict.MarkUndeterminable("評価失敗: " + candidate.FailureReason);
+                verdict.MarkUndeterminable(Loc.Text("評価失敗: ", "Evaluation failed: ") + candidate.FailureReason);
                 return verdict;
             }
 
             if (candidate.AlphaMips.Count != baseline.AlphaMips.Count)
             {
-                verdict.MarkUndeterminable("現行と mip 数が異なる");
+                verdict.MarkUndeterminable(Loc.Text("現行と mip 数が異なる", "The mip count differs from the current settings"));
                 return verdict;
             }
 
@@ -74,13 +74,15 @@ namespace AstcTextureOptimizer.Editor
                 }
 
                 MipAlphaMetrics baselineMip = baseline.AlphaMips[i];
-                string label = $"mip {i}";
+                LocText label = $"mip {i}";
 
                 CheckAlphaAbsolute(mip, profile, label, verdict);
                 double p99Increase = mip.AlphaP99 - baselineMip.AlphaP99;
                 if (p99Increase > profile.AlphaP99IncreaseMax)
                 {
-                    verdict.Fail($"{label}: アルファ p99 の現行比増加 {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.AlphaP99IncreaseMax)}");
+                    verdict.Fail(label + Loc.Text(
+                        $": アルファ p99 の現行比増加 {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.AlphaP99IncreaseMax)}",
+                        $": alpha p99 increase vs. current {ColorChecks.Format(p99Increase)} > {ColorChecks.Format(profile.AlphaP99IncreaseMax)}"));
                 }
 
                 CheckCutoffsAbsolute(mip, profile, label, verdict);
@@ -88,14 +90,14 @@ namespace AstcTextureOptimizer.Editor
 
                 if (mip.Composites.Count != baselineMip.Composites.Count)
                 {
-                    verdict.MarkUndeterminable($"{label}: 合成背景の数が現行と異なる");
+                    verdict.MarkUndeterminable(label + Loc.Text(": 合成背景の数が現行と異なる", ": the number of composite backgrounds differs from the current settings"));
                     continue;
                 }
 
                 for (int c = 0; c < mip.Composites.Count; c++)
                 {
                     CompositeMetrics composite = mip.Composites[c];
-                    ColorChecks.Check(composite.Color, baselineMip.Composites[c].Color, profile, $"{label} 合成({composite.Background})", verdict);
+                    ColorChecks.Check(composite.Color, baselineMip.Composites[c].Color, profile, label + Loc.Text($" 合成({composite.Background})", $" composite ({composite.Background})"), verdict);
                 }
             }
 
@@ -129,7 +131,7 @@ namespace AstcTextureOptimizer.Editor
             return new[] { worstTileAlpha, worstAlphaP99, worstCompositeLocal, worstCompositeP99, -worstCompositeSsim };
         }
 
-        private static void CheckAlphaAbsolute(MipAlphaMetrics mip, QualityProfile profile, string label, PolicyVerdict verdict)
+        private static void CheckAlphaAbsolute(MipAlphaMetrics mip, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             if (!ColorChecks.IsAbsoluteMip(mip.Width, mip.Height, profile))
             {
@@ -138,16 +140,20 @@ namespace AstcTextureOptimizer.Editor
 
             if (mip.AlphaMae > profile.AlphaMaeMax)
             {
-                verdict.Fail($"{label}: アルファ MAE {ColorChecks.Format(mip.AlphaMae)} > {ColorChecks.Format(profile.AlphaMaeMax)}");
+                verdict.Fail(label + Loc.Text(
+                    $": アルファ MAE {ColorChecks.Format(mip.AlphaMae)} > {ColorChecks.Format(profile.AlphaMaeMax)}",
+                    $": alpha MAE {ColorChecks.Format(mip.AlphaMae)} > {ColorChecks.Format(profile.AlphaMaeMax)}"));
             }
 
             if (mip.AlphaP99 > profile.AlphaP99Max)
             {
-                verdict.Fail($"{label}: アルファ p99 {ColorChecks.Format(mip.AlphaP99)} > {ColorChecks.Format(profile.AlphaP99Max)}");
+                verdict.Fail(label + Loc.Text(
+                    $": アルファ p99 {ColorChecks.Format(mip.AlphaP99)} > {ColorChecks.Format(profile.AlphaP99Max)}",
+                    $": alpha p99 {ColorChecks.Format(mip.AlphaP99)} > {ColorChecks.Format(profile.AlphaP99Max)}"));
             }
         }
 
-        private void CheckCutoffsAbsolute(MipAlphaMetrics mip, QualityProfile profile, string label, PolicyVerdict verdict)
+        private void CheckCutoffsAbsolute(MipAlphaMetrics mip, QualityProfile profile, LocText label, PolicyVerdict verdict)
         {
             if (!ColorChecks.IsAbsoluteMip(mip.Width, mip.Height, profile))
             {
@@ -159,23 +165,29 @@ namespace AstcTextureOptimizer.Editor
                 CutoffMetrics metrics = FindCutoff(mip, cutoff);
                 if (metrics == null)
                 {
-                    verdict.MarkUndeterminable($"{label}: cutoff {ColorChecks.Format(cutoff)} の指標がない");
+                    verdict.MarkUndeterminable(label + Loc.Text(
+                        $": cutoff {ColorChecks.Format(cutoff)} の指標がない",
+                        $": no measurements for cutoff {ColorChecks.Format(cutoff)}"));
                     continue;
                 }
 
                 if (metrics.MismatchRate > profile.AlphaMismatchRateMax)
                 {
-                    verdict.Fail($"{label}: cutoff {ColorChecks.Format(cutoff)} の分類不一致率 {ColorChecks.Format(metrics.MismatchRate * 100)}% > {ColorChecks.Format(profile.AlphaMismatchRateMax * 100)}%");
+                    verdict.Fail(label + Loc.Text(
+                        $": cutoff {ColorChecks.Format(cutoff)} の分類不一致率 {ColorChecks.Format(metrics.MismatchRate * 100)}% > {ColorChecks.Format(profile.AlphaMismatchRateMax * 100)}%",
+                        $": cutoff {ColorChecks.Format(cutoff)} classification mismatch rate {ColorChecks.Format(metrics.MismatchRate * 100)}% > {ColorChecks.Format(profile.AlphaMismatchRateMax * 100)}%"));
                 }
 
                 if (metrics.AreaDifferencePp > profile.AlphaAreaDifferenceMaxPp)
                 {
-                    verdict.Fail($"{label}: cutoff {ColorChecks.Format(cutoff)} の不透明面積差 {ColorChecks.Format(metrics.AreaDifferencePp)}pp > {ColorChecks.Format(profile.AlphaAreaDifferenceMaxPp)}pp");
+                    verdict.Fail(label + Loc.Text(
+                        $": cutoff {ColorChecks.Format(cutoff)} の不透明面積差 {ColorChecks.Format(metrics.AreaDifferencePp)}pp > {ColorChecks.Format(profile.AlphaAreaDifferenceMaxPp)}pp",
+                        $": cutoff {ColorChecks.Format(cutoff)} opaque area difference {ColorChecks.Format(metrics.AreaDifferencePp)}pp > {ColorChecks.Format(profile.AlphaAreaDifferenceMaxPp)}pp"));
                 }
             }
         }
 
-        private void CheckCutoffsRelative(MipAlphaMetrics mip, MipAlphaMetrics baselineMip, string label, PolicyVerdict verdict)
+        private void CheckCutoffsRelative(MipAlphaMetrics mip, MipAlphaMetrics baselineMip, LocText label, PolicyVerdict verdict)
         {
             foreach (double cutoff in _knownCutoffs)
             {
@@ -189,7 +201,9 @@ namespace AstcTextureOptimizer.Editor
                 // 仕様第6.7節: 現行より悪化する場合は要確認。
                 if (metrics.MismatchRate > baselineMetrics.MismatchRate)
                 {
-                    verdict.MarkUndeterminable($"{label}: cutoff {ColorChecks.Format(cutoff)} の分類不一致が現行より悪化（要確認）");
+                    verdict.MarkUndeterminable(label + Loc.Text(
+                        $": cutoff {ColorChecks.Format(cutoff)} の分類不一致が現行より悪化（要確認）",
+                        $": cutoff {ColorChecks.Format(cutoff)} classification mismatch is worse than the current settings (check needed)"));
                 }
             }
         }

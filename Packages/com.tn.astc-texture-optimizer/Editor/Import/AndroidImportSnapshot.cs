@@ -75,13 +75,13 @@ namespace AstcTextureOptimizer.Editor
             ScopeCheckResult scope = TextureTargetScope.ResolveGuid(guid);
             if (!scope.IsInScope)
             {
-                throw new InvalidOperationException($"対象範囲外のアセットです: {scope.Path} ({scope.Describe()})");
+                throw new InvalidOperationException(Loc.T($"対象範囲外のアセットです: {scope.Path} ({scope.Describe()})", $"The asset is out of scope: {scope.Path} ({scope.Describe()})"));
             }
 
             TextureImporter importer = AssetImporter.GetAtPath(scope.Path) as TextureImporter;
             if (importer == null)
             {
-                throw new InvalidOperationException($"TextureImporter を持たないアセットです: {scope.Path}");
+                throw new InvalidOperationException(Loc.T($"TextureImporter を持たないアセットです: {scope.Path}", $"The asset has no TextureImporter: {scope.Path}"));
             }
 
             TextureImporterSettings textureSettings = new TextureImporterSettings();
