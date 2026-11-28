@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Threading;
 using UnityEditor;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -9,66 +10,88 @@ namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
     /// フル解像度・原寸比較ウィンドウ（仕様第9.2節）。Optimizer ウィンドウから明示操作で開く。
-    /// 画像の生成は「開く」「A/B の対象変更」「mip 変更」のときだけ行い、パン・ズーム・A/B 切替・表示設定の変更では行わない。
+    /// A・B の 2 枚、または C を加えた 3 枚を並べる（拡大・移動は全ペインで連動）。
+    /// 画像の生成は「開く」「対象の変更」のときだけ行い、パン・ズーム・切替・表示設定の変更では行わない。
     /// </summary>
     public sealed class TextureComparisonWindow : EditorWindow
     {
         // 倍率ボタンは原寸（100%）だけ。それ以上の拡大はマウスホイールで行う。
         private static readonly float[] ZoomButtons = { 1f };
 
-        /// <summary>「B の最も劣化した場所へ」で使う最低倍率。</summary>
+        private static readonly string[] PaneLetters = { "A", "B", "C" };
+
+        /// <summary>「最も劣化した場所へ」で使う最低倍率。</summary>
         private const float WorstTileMinimumZoom = 4f;
+
+        private const float SelectorLabelWidth = 16f;
+
+        private const string HeatmapLabel = "差分（A との違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）";
 
         private readonly TextureComparisonView _view = new TextureComparisonView();
 
         private OptimizationResult _result;
         private TexturePreviewProvider _provider;
         private List<PreviewTarget> _targets = new List<PreviewTarget>();
-        private int _firstIndex;
-        private int _secondIndex;
-        private PreviewImage _firstImage;
-        private PreviewImage _secondImage;
+
+        /// <summary>ペインごとの対象（<see cref="_targets"/> の番号）。2 枚または 3 枚。</summary>
+        private List<int> _paneIndices = new List<int>();
+
+        private PreviewImage[] _images = Array.Empty<PreviewImage>();
         private TextureComparisonViewportState _state = new TextureComparisonViewportState();
 
-        private Texture2D _firstTexture;
-        private Texture2D _secondTexture;
+        private Texture2D[] _textures = Array.Empty<Texture2D>();
         private string _displayKey;
 
-        // 差分ヒートマップ（A・B・mip が同じ間は使い回す）。
-        private Texture2D _heatmapTexture;
-        private string _heatmapKey;
+        // 差分ヒートマップ（2 枚目以降のペインごとに、A との違い。A・そのペイン・mip が同じ間は使い回す）。
+        private Texture2D[] _heatmaps = Array.Empty<Texture2D>();
+        private string[] _heatmapKeys = Array.Empty<string>();
 
         private string _error;
 
+        /// <summary>「最も劣化した場所へ」が未評価で使えなかった形式（「評価する」ボタンで評価する）。無ければ null。</summary>
+        private CompressionCandidate? _pendingEvaluation;
+
         /// <summary>
-        /// 「B の最も劣化した場所へ」で示す範囲（画像座標）。A/B の対象を変えたとき、Fit・100% を押したときに消す
+        /// 「最も劣化した場所へ」で示す範囲（画像座標）。対象を変えたとき、Fit・100% を押したときに消す
         /// （ドラッグやホイールでの移動・拡大縮小では残す）。
         /// </summary>
         private RectInt? _highlightTile;
 
-        public static void Open(OptimizationResult result, PreviewTarget first, PreviewTarget second)
+        /// <param name="third">3 枚目（C）。null なら 2 枚で開く。</param>
+        public static void Open(OptimizationResult result, PreviewTarget first, PreviewTarget second, PreviewTarget? third = null)
         {
             TextureComparisonWindow window = GetWindow<TextureComparisonWindow>(false, "ASTC 比較", true);
             window.minSize = new Vector2(480f, 320f);
-            window.SetResult(result, first, second);
+            window.SetResult(result, first, second, third);
         }
+
+        private int PaneCount => _paneIndices.Count;
 
         private void OnDisable()
         {
             ReleaseAll();
         }
 
-        private void SetResult(OptimizationResult result, PreviewTarget first, PreviewTarget second)
+        private void SetResult(OptimizationResult result, PreviewTarget first, PreviewTarget second, PreviewTarget? third)
         {
             ReleaseAll();
             _result = result;
             _provider = new TexturePreviewProvider(result.Guid);
             _targets = ComparisonLabels.GetTargets();
-            _firstIndex = Math.Max(0, _targets.IndexOf(first));
-            _secondIndex = Math.Max(0, _targets.IndexOf(second));
+            _paneIndices = new List<int> { IndexOf(first), IndexOf(second) };
+            if (third.HasValue)
+            {
+                _paneIndices.Add(IndexOf(third.Value));
+            }
+
             _state = new TextureComparisonViewportState();
             _state.SetFit(result.Width, result.Height);
             LoadSelected();
+        }
+
+        private int IndexOf(PreviewTarget target)
+        {
+            return Math.Max(0, _targets.IndexOf(target));
         }
 
         private void OnGUI()
@@ -82,11 +105,7 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.LabelField(_result.AssetPath, EditorStyles.boldLabel);
             DrawTargetSelector();
             DrawDisplayToolbar();
-            if (!string.IsNullOrEmpty(_error))
-            {
-                EditorGUILayout.HelpBox(_error, MessageType.Error);
-            }
-
+            DrawError();
             DrawLabels();
 
             // 情報行は描画後のペイン寸法で計算するため、位置だけ先に確保して描画後に書く。
@@ -95,8 +114,7 @@ namespace AstcTextureOptimizer.Editor
             EnsureDisplayTextures();
             int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
-            Texture2D secondShown = _state.IsHeatmapVisible ? _heatmapTexture : _secondTexture;
-            bool isChanged = _view.Draw(area, _firstTexture, secondShown, GetFirstLabel(), GetSecondLabel(), mipWidth, mipHeight, _state, _highlightTile);
+            bool isChanged = _view.Draw(area, GetShownTextures(), GetPaneLabels(), mipWidth, mipHeight, _state, _highlightTile);
             EditorGUI.LabelField(infoRect, BuildInfoText(), EditorStyles.miniLabel);
             if (isChanged)
             {
@@ -104,16 +122,29 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
+        /// <summary>A・B・C の選択欄。C は「（なし）」を選ぶと 2 枚、対象を選ぶと 3 枚になる。</summary>
         private void DrawTargetSelector()
         {
             string[] names = _targets.Select(target => ComparisonLabels.GetOptionName(target, _result)).ToArray();
+            string[] thirdNames = new[] { "（なし）" }.Concat(names).ToArray();
+            float labelWidth = EditorGUIUtility.labelWidth;
+            EditorGUIUtility.labelWidth = SelectorLabelWidth;
             EditorGUILayout.BeginHorizontal();
-            int first = EditorGUILayout.Popup("A", _firstIndex, names);
-            int second = EditorGUILayout.Popup("B", _secondIndex, names);
+            int first = EditorGUILayout.Popup("A", _paneIndices[0], names);
+            int second = EditorGUILayout.Popup("B", _paneIndices[1], names);
+            int thirdOption = EditorGUILayout.Popup("C", PaneCount > 2 ? _paneIndices[2] + 1 : 0, thirdNames);
             EditorGUILayout.EndHorizontal();
-            if (first != _firstIndex || second != _secondIndex)
+            EditorGUIUtility.labelWidth = labelWidth;
+
+            List<int> selected = new List<int> { first, second };
+            if (thirdOption > 0)
             {
-                OnTargetChanged(first, second);
+                selected.Add(thirdOption - 1);
+            }
+
+            if (!selected.SequenceEqual(_paneIndices))
+            {
+                OnTargetChanged(selected);
             }
         }
 
@@ -137,13 +168,14 @@ namespace AstcTextureOptimizer.Editor
             _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(55f));
             _state.Background = (PreviewBackground)EditorGUILayout.EnumPopup(_state.Background, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));
-            if (GUILayout.Button("A/B 切替 (Space)", EditorStyles.toolbarButton))
+            if (GUILayout.Button("切替 (Space)", EditorStyles.toolbarButton))
             {
                 OnToggleClicked();
             }
 
             _state.IsHeatmapVisible = GUILayout.Toggle(_state.IsHeatmapVisible, "差分", EditorStyles.toolbarButton);
-            GUIContent worstButton = new GUIContent("B の最も劣化した場所へ", "B の画像で元画像との差が最も大きい場所を拡大して表示する");
+            string last = PaneLetters[PaneCount - 1];
+            GUIContent worstButton = new GUIContent($"{last} の最も劣化した場所へ", $"{last} の画像で元画像との差が最も大きい場所を拡大し、枠で示す");
             if (GUILayout.Button(worstButton, EditorStyles.toolbarButton))
             {
                 OnWorstTileClicked();
@@ -153,10 +185,42 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.EndHorizontal();
         }
 
+        /// <summary>エラーの表示。未評価の形式で「最も劣化した場所へ」が使えなかったときは、右に「評価する」ボタンを出す。</summary>
+        private void DrawError()
+        {
+            if (string.IsNullOrEmpty(_error))
+            {
+                return;
+            }
+
+            if (!_pendingEvaluation.HasValue)
+            {
+                EditorGUILayout.HelpBox(_error, MessageType.Error);
+                return;
+            }
+
+            EditorGUILayout.BeginHorizontal();
+            EditorGUILayout.HelpBox(_error, MessageType.Info);
+            using (new EditorGUI.DisabledScope(AnalysisJobRunner.IsRunning))
+            {
+                GUIContent button = new GUIContent("評価する", "この形式を測って合否を判定する（数秒。キャッシュに保存するので次からは一瞬）");
+                if (GUILayout.Button(button, GUILayout.Width(80f), GUILayout.Height(38f)))
+                {
+                    OnEvaluateClicked();
+                }
+            }
+
+            EditorGUILayout.EndHorizontal();
+        }
+
         private void DrawLabels()
         {
-            EditorGUILayout.LabelField("A: " + ComparisonLabels.Describe(_targets[_firstIndex], _firstImage, _result, _state.MipLevel), EditorStyles.miniLabel);
-            EditorGUILayout.LabelField("B: " + ComparisonLabels.Describe(_targets[_secondIndex], _secondImage, _result, _state.MipLevel), EditorStyles.miniLabel);
+            for (int i = 0; i < PaneCount; i++)
+            {
+                PreviewImage image = i < _images.Length ? _images[i] : null;
+                string description = ComparisonLabels.Describe(_targets[_paneIndices[i]], image, _result, _state.MipLevel);
+                EditorGUILayout.LabelField($"{PaneLetters[i]}: {description}", EditorStyles.miniLabel);
+            }
         }
 
         /// <summary>表示倍率だけを出す（表示範囲・pixelsPerPoint・生成回数などの開発用の情報は出さない）。</summary>
@@ -170,20 +234,39 @@ namespace AstcTextureOptimizer.Editor
             return $"倍率 {zoom * 100f:0.#}%{mode}";
         }
 
-        private string GetFirstLabel()
+        /// <summary>画像の上に出す名前。現行は形式も付ける（例: 現行（ASTC_6x6））。差分の表示中は 2 枚目以降を差分の説明にする。</summary>
+        private string[] GetPaneLabels()
         {
-            return _targets[_firstIndex].DisplayName;
+            string[] labels = new string[PaneCount];
+            for (int i = 0; i < PaneCount; i++)
+            {
+                bool isHeatmap = _state.IsHeatmapVisible && i > 0;
+                labels[i] = isHeatmap ? HeatmapLabel : GetPaneLabel(_targets[_paneIndices[i]]);
+            }
+
+            return labels;
         }
 
-        private string GetSecondLabel()
+        private string GetPaneLabel(PreviewTarget target)
         {
-            return _state.IsHeatmapVisible ? "差分（A と B の色の違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）" : _targets[_secondIndex].DisplayName;
+            return target.Source == PreviewSource.Current ? $"現行（{_result.CurrentFormat}）" : target.DisplayName;
         }
 
-        private void OnTargetChanged(int first, int second)
+        private Texture[] GetShownTextures()
         {
-            _firstIndex = first;
-            _secondIndex = second;
+            Texture[] shown = new Texture[PaneCount];
+            for (int i = 0; i < PaneCount; i++)
+            {
+                bool isHeatmap = _state.IsHeatmapVisible && i > 0 && i < _heatmaps.Length;
+                shown[i] = isHeatmap ? _heatmaps[i] : (i < _textures.Length ? _textures[i] : null);
+            }
+
+            return shown;
+        }
+
+        private void OnTargetChanged(List<int> paneIndices)
+        {
+            _paneIndices = paneIndices;
             LoadSelected();
         }
 
@@ -202,50 +285,127 @@ namespace AstcTextureOptimizer.Editor
 
         private void OnToggleClicked()
         {
-            _state.ToggleAB();
+            _state.ToggleNext(PaneCount);
         }
 
+        /// <summary>最後のペイン（2 枚なら B、3 枚なら C）の測定値で、元画像との差が最も大きい場所を拡大して枠で示す。</summary>
         private void OnWorstTileClicked()
         {
-            if (!ComparisonLabels.TryGetWorstTile(_targets[_secondIndex], _result, _state.MipLevel, out RectInt tile))
+            ShowWorstTile();
+        }
+
+        private void OnEvaluateClicked()
+        {
+            // 評価はインポートを伴うため、描画の途中ではなく描画の後に行う。
+            EditorApplication.delayCall += EvaluatePendingCandidate;
+        }
+
+        private void ShowWorstTile()
+        {
+            int last = PaneCount - 1;
+            PreviewTarget target = _targets[_paneIndices[last]];
+            _pendingEvaluation = null;
+            if (target.Source == PreviewSource.Reference)
             {
-                _error = "B はまだ評価していない形式のため、最も劣化した場所を表示できません。";
+                _error = $"{PaneLetters[last]} は元画像（比べる基準）のため、最も劣化した場所はありません。";
                 return;
             }
+
+            if (!ComparisonLabels.TryGetWorstTile(target, _result, _state.MipLevel, out RectInt tile))
+            {
+                _error = $"{PaneLetters[last]} はまだ評価していない形式のため、最も劣化した場所を表示できません。";
+                if (target.Source == PreviewSource.Candidate)
+                {
+                    _pendingEvaluation = target.Candidate;
+                }
+
+                return;
+            }
+
+            _error = null;
 
             int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
 
-            // 100% などの低い倍率では位置がずれるだけで場所が分からないため、少なくとも 400% に拡大し、枠で示す。
-            float zoom = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
-            if (zoom < WorstTileMinimumZoom)
-            {
-                _state.SetFixedZoom(WorstTileMinimumZoom, mipWidth, mipHeight, pane.x, pane.y);
-            }
+            // 100% などの低い倍率では位置がずれるだけで場所が分からないため、少なくとも 400% に拡大する。
+            // ただし枠が画面からはみ出さないよう、枠に余白を付けてペインに収まる倍率を上限にする（高い倍率で押した場合や、3 枚並べで狭い場合）。
+            float current = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
+            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(current, WorstTileMinimumZoom, tile.size, pane.x, pane.y);
+            _state.SetFixedZoom(zoom, mipWidth, mipHeight, pane.x, pane.y);
 
             _state.CenterOn(tile.center, mipWidth, mipHeight, pane.x, pane.y);
             _highlightTile = tile;
         }
 
-        /// <summary>A/B の対象を読み込む（明示操作時のみ）。保持は表示中の 2 つだけ。</summary>
+        /// <summary>
+        /// 未評価の形式を評価する（解析と同じ処理で、探索で評価しなかった形式だけを追加で測る。判定は変わらない）。
+        /// 評価できたら結果を差し替え（解析ウィンドウの一覧にも反映）、そのまま最も劣化した場所を表示する。
+        /// </summary>
+        private void EvaluatePendingCandidate()
+        {
+            if (!_pendingEvaluation.HasValue || _result == null || AnalysisJobRunner.IsRunning)
+            {
+                return;
+            }
+
+            CompressionCandidate candidate = _pendingEvaluation.Value;
+            TextureAnalysisSettings settings = new TextureAnalysisSettings
+            {
+                Cache = new LocalCacheStore(),
+                Profile = _result.Profile ?? QualityProfile.CreateStandard(),
+                Search = new SearchSettings { Mode = SearchMode.Best },
+                ExtraCandidates = new[] { candidate },
+            };
+
+            OptimizationResult evaluated;
+            try
+            {
+                EditorUtility.DisplayProgressBar("ASTC 比較", $"{candidate.Format.Name} を評価中（数秒かかります）", 0.5f);
+                evaluated = TextureAnalyzer.Analyze(_result.Guid, settings, CancellationToken.None);
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
+            CandidateRecord record = ComparisonLabels.FindRecord(evaluated, candidate);
+            if (record?.Metrics == null || record.Metrics.Status != CandidateEvaluationStatus.Evaluated)
+            {
+                _pendingEvaluation = null;
+                _error = $"{candidate.Format.Name} を評価できませんでした: {record?.Metrics?.FailureReason ?? evaluated.Reason}";
+                Repaint();
+                return;
+            }
+
+            _result = evaluated;
+            AnalysisJobRunner.Current?.TryReplaceResult(evaluated);
+            ShowWorstTile();
+            Repaint();
+        }
+
+        /// <summary>各ペインの対象を読み込む（明示操作時のみ）。保持は表示中の対象だけ。</summary>
         private void LoadSelected()
         {
             _error = null;
+            _pendingEvaluation = null;
             _highlightTile = null;
-            PreviewTarget first = _targets[_firstIndex];
-            PreviewTarget second = _targets[_secondIndex];
+            PreviewTarget[] targets = _paneIndices.Select(index => _targets[index]).ToArray();
+            _images = new PreviewImage[targets.Length];
             try
             {
-                EditorUtility.DisplayProgressBar("ASTC 比較", $"比較画像を生成中: {first.DisplayName} / {second.DisplayName}", 0.5f);
-                _firstImage = _provider.Load(first);
-                _secondImage = _provider.Load(second);
-                _provider.Retain(first, second);
+                string names = string.Join(" / ", targets.Select(target => target.DisplayName));
+                EditorUtility.DisplayProgressBar("ASTC 比較", $"比較画像を生成中: {names}", 0.5f);
+                for (int i = 0; i < targets.Length; i++)
+                {
+                    _images[i] = _provider.Load(targets[i]);
+                }
+
+                _provider.Retain(targets);
             }
             catch (Exception exception)
             {
-                _firstImage = null;
-                _secondImage = null;
+                _images = new PreviewImage[targets.Length];
                 _error = "比較画像を生成できない: " + exception.Message;
             }
             finally
@@ -256,98 +416,114 @@ namespace AstcTextureOptimizer.Editor
             InvalidateDisplay();
         }
 
-        /// <summary>表示用テクスチャを必要なときだけ作り直す（パン・ズーム・A/B 切替では作り直さない）。</summary>
+        /// <summary>表示用テクスチャを必要なときだけ作り直す（パン・ズーム・切替では作り直さない）。</summary>
         private void EnsureDisplayTextures()
         {
-            if (_firstImage == null || _secondImage == null)
+            if (_images.Length != PaneCount || _images.Any(image => image == null))
             {
                 return;
             }
 
-            string pairKey = $"{_targets[_firstIndex].Name}|{_targets[_secondIndex].Name}|{_state.MipLevel}";
-            string key = $"{pairKey}|{_state.Channel}|{_state.Background}";
+            string targetsKey = string.Join("|", _paneIndices.Select(index => _targets[index].Name));
+            string key = $"{targetsKey}|{_state.MipLevel}|{_state.Channel}|{_state.Background}";
             if (key != _displayKey)
             {
                 DestroyDisplayTextures();
-                DecodedMip first = _provider.GetMip(_firstImage, _state.MipLevel);
-                DecodedMip second = _provider.GetMip(_secondImage, _state.MipLevel);
-                _firstTexture = PreviewTextureBuilder.BuildDisplay(first, _firstImage.IsSrgb, _state.Channel, _state.Background, _state.Filter);
-                _secondTexture = PreviewTextureBuilder.BuildDisplay(second, _secondImage.IsSrgb, _state.Channel, _state.Background, _state.Filter);
+                _textures = new Texture2D[PaneCount];
+                for (int i = 0; i < PaneCount; i++)
+                {
+                    DecodedMip mip = _provider.GetMip(_images[i], _state.MipLevel);
+                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsSrgb, _state.Channel, _state.Background, _state.Filter);
+                }
+
                 _displayKey = key;
             }
 
-            EnsureHeatmap(pairKey);
+            EnsureHeatmaps();
 
-            // 補間の切替はテクスチャの設定だけで済ませる（左右同条件）。
+            // 補間の切替はテクスチャの設定だけで済ませる（全ペイン同条件）。
             FilterMode filterMode = _state.Filter == PreviewFilter.Point ? FilterMode.Point : FilterMode.Bilinear;
-            _firstTexture.filterMode = filterMode;
-            _secondTexture.filterMode = filterMode;
-            if (_heatmapTexture != null)
+            foreach (Texture2D texture in _textures.Concat(_heatmaps).Where(texture => texture != null))
             {
-                _heatmapTexture.filterMode = filterMode;
+                texture.filterMode = filterMode;
             }
         }
 
-        /// <summary>差分ヒートマップは表示するときに 1 度だけ作り、A・B・mip が変わるまで使い回す（表示の ON/OFF では作り直さない）。</summary>
-        private void EnsureHeatmap(string pairKey)
+        /// <summary>
+        /// 差分ヒートマップ（2 枚目以降の各ペインと A の違い）は表示するときに 1 度だけ作り、A・そのペイン・mip が変わるまで使い回す
+        /// （表示の ON/OFF では作り直さない）。
+        /// </summary>
+        private void EnsureHeatmaps()
         {
-            bool isNeeded = _state.IsHeatmapVisible && _heatmapKey != pairKey;
-            if (!isNeeded)
+            if (!_state.IsHeatmapVisible)
             {
                 return;
             }
 
-            DestroyHeatmap();
-            DecodedMip first = _provider.GetMip(_firstImage, _state.MipLevel);
-            DecodedMip second = _provider.GetMip(_secondImage, _state.MipLevel);
-            _provider.RecordMetricsComputation();
-            _heatmapTexture = PreviewTextureBuilder.BuildHeatmap(first, second, _state.Filter);
-            _heatmapKey = pairKey;
-        }
-
-        private void DestroyHeatmap()
-        {
-            if (_heatmapTexture != null)
+            if (_heatmaps.Length != PaneCount)
             {
-                Object.DestroyImmediate(_heatmapTexture);
+                DestroyHeatmaps();
+                _heatmaps = new Texture2D[PaneCount];
+                _heatmapKeys = new string[PaneCount];
             }
 
-            _heatmapTexture = null;
-            _heatmapKey = null;
+            DecodedMip first = _provider.GetMip(_images[0], _state.MipLevel);
+            for (int i = 1; i < PaneCount; i++)
+            {
+                string key = $"{_targets[_paneIndices[0]].Name}|{_targets[_paneIndices[i]].Name}|{_state.MipLevel}";
+                if (_heatmapKeys[i] == key)
+                {
+                    continue;
+                }
+
+                if (_heatmaps[i] != null)
+                {
+                    Object.DestroyImmediate(_heatmaps[i]);
+                }
+
+                DecodedMip other = _provider.GetMip(_images[i], _state.MipLevel);
+                _provider.RecordMetricsComputation();
+                _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter);
+                _heatmapKeys[i] = key;
+            }
+        }
+
+        private void DestroyHeatmaps()
+        {
+            foreach (Texture2D heatmap in _heatmaps.Where(texture => texture != null))
+            {
+                Object.DestroyImmediate(heatmap);
+            }
+
+            _heatmaps = Array.Empty<Texture2D>();
+            _heatmapKeys = Array.Empty<string>();
         }
 
         private void InvalidateDisplay()
         {
             _displayKey = null;
             DestroyDisplayTextures();
-            DestroyHeatmap();
+            DestroyHeatmaps();
         }
 
         private void DestroyDisplayTextures()
         {
-            if (_firstTexture != null)
+            foreach (Texture2D texture in _textures.Where(texture => texture != null))
             {
-                Object.DestroyImmediate(_firstTexture);
+                Object.DestroyImmediate(texture);
             }
 
-            if (_secondTexture != null)
-            {
-                Object.DestroyImmediate(_secondTexture);
-            }
-
-            _firstTexture = null;
-            _secondTexture = null;
+            _textures = Array.Empty<Texture2D>();
         }
 
         private void ReleaseAll()
         {
             DestroyDisplayTextures();
-            DestroyHeatmap();
+            DestroyHeatmaps();
             _displayKey = null;
             _provider?.Dispose();
             _provider = null;
-            _firstImage = null;
-            _secondImage = null;
+            _images = Array.Empty<PreviewImage>();
         }
     }
 }

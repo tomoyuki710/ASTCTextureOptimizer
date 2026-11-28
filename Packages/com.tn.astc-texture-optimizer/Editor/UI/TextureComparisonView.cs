@@ -1,10 +1,11 @@
+using System.Collections.Generic;
 using UnityEditor;
 using UnityEngine;
 
 namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
-    /// 比較ペインの描画と入力（IMGUI、仕様第9.2節(2)(3)）。左右は同じ ViewportState と同じペイン寸法を使う。
+    /// 比較ペインの描画と入力（IMGUI、仕様第9.2節(2)(3)）。2 枚または 3 枚のペインは同じ ViewportState と同じペイン寸法を使う。
     /// 描画矩形は物理ピクセルで計算し、pixelsPerPoint で GUI point に換算する。画像の圧縮・復号・指標計算は行わない。
     /// </summary>
     public sealed class TextureComparisonView
@@ -25,47 +26,70 @@ namespace AstcTextureOptimizer.Editor
 
         public float LastPixelsPerPoint { get; private set; } = 1f;
 
-        /// <param name="first">左ペイン（Toggle では A）の表示テクスチャ。</param>
-        /// <param name="second">右ペイン（Toggle では B）の表示テクスチャ。</param>
-        /// <returns>表示状態を変えた（再描画が必要）なら true。</returns>
+        private static readonly string[] PaneLetters = { "A", "B", "C" };
+
+        /// <summary>
+        /// ペインを描く。並べる表示（SideBySide）では全ペインを横に等分して並べ、1 枚表示（Toggle）では表示中の 1 枚だけを描く。
+        /// 全ペインで同じ ViewportState と同じペイン寸法を使うので、拡大・移動は連動する。
+        /// </summary>
+        /// <param name="textures">ペインごとの表示テクスチャ（2 枚または 3 枚）。</param>
+        /// <param name="labels">ペインごとの名前。</param>
         /// <param name="highlight">枠で示す範囲（画像座標。左下が原点）。null なら枠を描かない。</param>
-        public bool Draw(Rect area, Texture first, Texture second, string firstLabel, string secondLabel, int textureWidth, int textureHeight, TextureComparisonViewportState state, RectInt? highlight = null)
+        /// <returns>表示状態を変えた（再描画が必要）なら true。</returns>
+        public bool Draw(Rect area, IReadOnlyList<Texture> textures, IReadOnlyList<string> labels, int textureWidth, int textureHeight, TextureComparisonViewportState state, RectInt? highlight = null)
         {
             _highlight = highlight;
             float pixelsPerPoint = EditorGUIUtility.pixelsPerPoint;
             LastPixelsPerPoint = pixelsPerPoint;
 
+            int paneCount = textures.Count;
+            state.ClampShownPane(paneCount);
             Rect content = new Rect(area.x, area.y, area.width - ScrollbarSize, area.height - ScrollbarSize);
             bool isSideBySide = state.Layout == PreviewLayout.SideBySide;
-            float paneWidth = isSideBySide ? (content.width - PaneGap) / 2f : content.width;
-            Rect firstPane = PixelGrid.SnapPane(new Rect(content.x, content.y, paneWidth, content.height), pixelsPerPoint);
-            Rect secondPane = PixelGrid.SnapPane(new Rect(content.x + paneWidth + PaneGap, content.y, paneWidth, content.height), pixelsPerPoint);
+            Rect[] panes = ComputePaneRects(content, isSideBySide ? paneCount : 1, pixelsPerPoint);
 
-            // 左右ペインは同じ寸法にする（端数で 1 ピクセルずれないよう、小さい方に合わせる）。
-            Vector2 paneSize = PixelGrid.PaneSizeInPixels(firstPane, pixelsPerPoint);
-            if (isSideBySide)
+            // 全ペインを同じ寸法にする（端数で 1 ピクセルずれないよう、最も小さいものに合わせる）。
+            Vector2 paneSize = PixelGrid.PaneSizeInPixels(panes[0], pixelsPerPoint);
+            for (int i = 1; i < panes.Length; i++)
             {
-                Vector2 secondSize = PixelGrid.PaneSizeInPixels(secondPane, pixelsPerPoint);
-                paneSize = Vector2.Min(paneSize, secondSize);
+                paneSize = Vector2.Min(paneSize, PixelGrid.PaneSizeInPixels(panes[i], pixelsPerPoint));
             }
 
             LastPaneSizeInPixels = paneSize;
 
             if (isSideBySide)
             {
-                DrawPane(firstPane, paneSize, first, firstLabel, textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
-                DrawPane(secondPane, paneSize, second, secondLabel, textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
+                for (int i = 0; i < panes.Length; i++)
+                {
+                    DrawPane(panes[i], paneSize, textures[i], labels[i], textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
+                }
             }
             else
             {
-                Texture shown = state.IsShowingB ? second : first;
-                string label = state.IsShowingB ? "B: " + secondLabel : "A: " + firstLabel;
-                DrawPane(firstPane, paneSize, shown, label, textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
+                int shown = state.ShownPane;
+                DrawPane(panes[0], paneSize, textures[shown], $"{PaneLetters[shown]}: {labels[shown]}", textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
             }
 
             bool isChanged = DrawScrollbars(area, content, paneSize, textureWidth, textureHeight, state);
-            isChanged |= HandleInput(content, firstPane, secondPane, paneSize, textureWidth, textureHeight, state, pixelsPerPoint);
+            isChanged |= HandleInput(content, panes, paneCount, paneSize, textureWidth, textureHeight, state, pixelsPerPoint);
             return isChanged;
+        }
+
+        /// <summary>
+        /// 表示領域を、隙間（<see cref="PaneGap"/>）を挟んで横に <paramref name="count"/> 等分したペインの矩形（GUI point、物理ピクセルの境界にそろえる）。
+        /// </summary>
+        public static Rect[] ComputePaneRects(Rect content, int count, float pixelsPerPoint)
+        {
+            int panes = Mathf.Max(1, count);
+            float width = (content.width - (PaneGap * (panes - 1))) / panes;
+            Rect[] rects = new Rect[panes];
+            for (int i = 0; i < panes; i++)
+            {
+                float x = content.x + ((width + PaneGap) * i);
+                rects[i] = PixelGrid.SnapPane(new Rect(x, content.y, width, content.height), pixelsPerPoint);
+            }
+
+            return rects;
         }
 
         private static void DrawPane(Rect pane, Vector2 paneSize, Texture texture, string label, int textureWidth, int textureHeight, TextureComparisonViewportState state, float pixelsPerPoint, RectInt? highlight)
@@ -158,7 +182,7 @@ namespace AstcTextureOptimizer.Editor
             return true;
         }
 
-        private static bool HandleInput(Rect content, Rect firstPane, Rect secondPane, Vector2 paneSize, int textureWidth, int textureHeight, TextureComparisonViewportState state, float pixelsPerPoint)
+        private static bool HandleInput(Rect content, Rect[] panes, int paneCount, Vector2 paneSize, int textureWidth, int textureHeight, TextureComparisonViewportState state, float pixelsPerPoint)
         {
             Event current = Event.current;
             if (!content.Contains(current.mousePosition) && current.type != EventType.KeyDown)
@@ -174,7 +198,16 @@ namespace AstcTextureOptimizer.Editor
                     return true;
 
                 case EventType.ScrollWheel:
-                    Rect pane = secondPane.Contains(current.mousePosition) && state.Layout == PreviewLayout.SideBySide ? secondPane : firstPane;
+                    // カーソルのあるペインを基準に拡大する（どのペインでも同じ画像座標が基準になる）。
+                    Rect pane = panes[0];
+                    foreach (Rect candidate in panes)
+                    {
+                        if (candidate.Contains(current.mousePosition))
+                        {
+                            pane = candidate;
+                        }
+                    }
+
                     Vector2 cursor = (current.mousePosition - pane.position) * pixelsPerPoint;
                     float zoom = state.GetEffectiveZoom(textureWidth, textureHeight, paneSize.x, paneSize.y);
                     float next = TextureComparisonViewportState.StepZoom(zoom, current.delta.y < 0 ? 1 : -1);
@@ -183,7 +216,7 @@ namespace AstcTextureOptimizer.Editor
                     return true;
 
                 case EventType.KeyDown when current.keyCode == KeyCode.Space:
-                    state.ToggleAB();
+                    state.ToggleNext(paneCount);
                     current.Use();
                     return true;
 

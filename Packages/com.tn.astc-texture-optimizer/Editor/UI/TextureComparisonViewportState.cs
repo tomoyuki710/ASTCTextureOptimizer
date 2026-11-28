@@ -27,8 +27,8 @@ namespace AstcTextureOptimizer.Editor
         public PreviewBackground Background = PreviewBackground.Checker;
         public PreviewLayout Layout = PreviewLayout.SideBySide;
 
-        /// <summary>Toggle 表示で B を表示中か。</summary>
-        public bool IsShowingB;
+        /// <summary>1 枚表示（Toggle）で表示中のペインの番号（0 = A、1 = B、2 = C）。</summary>
+        public int ShownPane;
 
         public bool IsHeatmapVisible;
 
@@ -116,19 +116,38 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// A/B の切り替え（ボタンと Space キー）。左右に並べた表示では切り替えても見た目が変わらないため、
-        /// 1 画面表示（Toggle）に切り替えて B を表示する。1 画面表示では A と B を入れ替える。
+        /// 表示の切り替え（ボタンと Space キー）。並べた表示では切り替えても見た目が変わらないため、
+        /// 1 枚表示（Toggle）に切り替えて B を表示する。1 枚表示では次のペインへ順に回す（2 枚: A ⇔ B、3 枚: A → B → C → A）。
         /// </summary>
-        public void ToggleAB()
+        public void ToggleNext(int paneCount)
         {
+            int count = Math.Max(1, paneCount);
             if (Layout == PreviewLayout.SideBySide)
             {
                 Layout = PreviewLayout.Toggle;
-                IsShowingB = true;
+                ShownPane = Math.Min(1, count - 1);
                 return;
             }
 
-            IsShowingB = !IsShowingB;
+            ShownPane = (ShownPane + 1) % count;
+        }
+
+        /// <summary>
+        /// ある範囲を枠で示すときの倍率。今の倍率と <paramref name="preferredMinimum"/> の大きいほうを基本にし、
+        /// 範囲に余白（<paramref name="margin"/> 倍）を付けてペインに収まる最大の倍率を上限にする。
+        /// 1 倍以上なら、くっきり表示できるよう整数倍に切り捨てる。
+        /// </summary>
+        public static float GetZoomToShowRegion(float currentZoom, float preferredMinimum, Vector2 regionSize, float paneWidth, float paneHeight, float margin = 1.25f)
+        {
+            float fit = Mathf.Min(paneWidth / (regionSize.x * margin), paneHeight / (regionSize.y * margin));
+            float zoom = Mathf.Min(Mathf.Max(currentZoom, preferredMinimum), fit);
+            return zoom >= 1f ? Mathf.Floor(zoom) : zoom;
+        }
+
+        /// <summary>枚数が減ったときなどに、表示中のペインの番号を範囲内に収める。</summary>
+        public void ClampShownPane(int paneCount)
+        {
+            ShownPane = Math.Max(0, Math.Min(ShownPane, Math.Max(1, paneCount) - 1));
         }
 
         public void SetFit(int textureWidth, int textureHeight)

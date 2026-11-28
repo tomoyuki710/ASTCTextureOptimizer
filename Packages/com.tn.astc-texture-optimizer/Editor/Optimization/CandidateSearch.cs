@@ -251,6 +251,39 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
+        /// 探索とは別に、指定した形式を評価して result の記録を置き換える（無ければ追加する）。比較ウィンドウの「評価する」用。
+        /// 推奨・状態・理由は変えない。今の設定が絶対基準を満たすなら今の設定と比べた判定、満たさないなら基準だけの判定（画質改善と同じ）。
+        /// </summary>
+        public static CandidateRecord EvaluateAdditional(
+            OptimizationResult result,
+            ICandidateEvaluator evaluator,
+            IQualityPolicy policy,
+            QualityProfile profile,
+            CompressionCandidate candidate,
+            CancellationToken cancellationToken)
+        {
+            CandidateMetrics baseline = result.BaselineMetrics;
+            long bytes = AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format);
+            bool isBaselinePassing = policy.CheckBaseline(baseline, profile).Outcome == PolicyOutcome.Pass;
+            Func<CandidateMetrics, PolicyVerdict> judge = isBaselinePassing
+                ? (Func<CandidateMetrics, PolicyVerdict>)(metrics => policy.Evaluate(metrics, baseline, profile))
+                : metrics => policy.CheckBaseline(metrics, profile);
+            CandidateRecord record = EvaluateCandidate(evaluator, judge, baseline.Usage, candidate, bytes, cancellationToken);
+
+            int index = result.Candidates.FindIndex(existing => existing.Candidate.Equals(candidate));
+            if (index >= 0)
+            {
+                result.Candidates[index] = record;
+            }
+            else
+            {
+                result.Candidates.Add(record);
+            }
+
+            return record;
+        }
+
+        /// <summary>
         /// 画質改善: 今の設定が絶対基準を満たさないとき、今と同じか大きい容量の形式を容量の小さい順に評価し、
         /// 絶対基準を最初に満たした容量の形式を提案する（ImproveQuality）。今の設定は基準外なので、今と比べた悪化の条件は使わない。
         /// 今より小さい形式と、今の設定そのもの（同じ形式・同じ圧縮品質）は評価しない。

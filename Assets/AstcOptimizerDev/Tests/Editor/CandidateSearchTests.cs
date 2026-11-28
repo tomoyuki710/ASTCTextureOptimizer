@@ -196,6 +196,48 @@ namespace AstcOptimizerDev.Tests
             Assert.IsNull(result.Recommended);
         }
 
+        [Test]
+        public void EvaluateAdditional_ReplacesNotEvaluatedRecord_WithoutChangingRecommendation()
+        {
+            MockEvaluator evaluator = new MockEvaluator().WithMean(AstcBlockFormat.Astc8x8, CompressorQuality.Best, 0.3);
+            OptimizationResult result = Run(evaluator, CreateResult(AstcBlockFormat.Astc6x6));
+            Assert.AreEqual(OptimizationStatus.Recommend, result.Status, result.Reason);
+            Assert.AreEqual(CandidateOutcome.NotEvaluated, OutcomeOf(result, AstcBlockFormat.Astc4x4, CompressorQuality.Best), "探索では評価しない形式");
+            string reason = result.Reason;
+
+            evaluator.WithMean(AstcBlockFormat.Astc4x4, CompressorQuality.Best, 0.25);
+            CandidateRecord record = CandidateSearch.EvaluateAdditional(
+                result, evaluator, new ColorQualityPolicy(), Profile, Best(AstcBlockFormat.Astc4x4), CancellationToken.None);
+
+            Assert.AreEqual(CandidateOutcome.Passed, record.Outcome);
+            Assert.IsNotNull(record.Metrics, "測定値が付く（最も劣化した場所を出せる）");
+            Assert.AreEqual(CandidateOutcome.Passed, OutcomeOf(result, AstcBlockFormat.Astc4x4, CompressorQuality.Best), "記録を置き換える（重複させない）");
+            Assert.AreEqual(OptimizationStatus.Recommend, result.Status, "判定は変えない");
+            Assert.AreEqual(Best(AstcBlockFormat.Astc8x8), result.Recommended, "推奨は変えない");
+            Assert.AreEqual(reason, result.Reason);
+        }
+
+        [Test]
+        public void EvaluateAdditional_BaselineBelowThreshold_JudgesByThresholdOnly()
+        {
+            OptimizationResult result = CreateBelowThresholdResult();
+            MockEvaluator evaluator = new MockEvaluator().WithMean(AstcBlockFormat.Astc6x6, CompressorQuality.Best, 0.5);
+            Run(evaluator, result);
+            Assert.AreEqual(OptimizationStatus.ImproveQuality, result.Status, result.Reason);
+
+            // 今の設定（平均 ΔE 1.5）は基準外なので、小さい形式も基準だけで判定する（今の設定と比べた悪化の条件は使わない）。
+            evaluator.WithMean(AstcBlockFormat.Astc12x12, CompressorQuality.Best, 0.9);
+            CandidateRecord passed = CandidateSearch.EvaluateAdditional(
+                result, evaluator, new ColorQualityPolicy(), Profile, Best(AstcBlockFormat.Astc12x12), CancellationToken.None);
+            CandidateRecord rejected = CandidateSearch.EvaluateAdditional(
+                result, evaluator, new ColorQualityPolicy(), Profile, Best(AstcBlockFormat.Astc10x10), CancellationToken.None);
+
+            Assert.AreEqual(CandidateOutcome.Passed, passed.Outcome, string.Join("\n", passed.Reasons));
+            Assert.AreEqual(CandidateOutcome.Rejected, rejected.Outcome, "未登録の形式は平均 ΔE 3.0 で基準外");
+            Assert.AreEqual(OptimizationStatus.ImproveQuality, result.Status, "判定は変えない");
+            Assert.AreEqual(Best(AstcBlockFormat.Astc6x6), result.Recommended);
+        }
+
         private static OptimizationResult CreateBelowThresholdResult()
         {
             // 今の設定 6x6（平均 ΔE 1.5 > 絶対閾値 1.0）は基準外。

@@ -303,6 +303,43 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
+        public void ExtraCandidate_IsEvaluated_WithoutChangingJudgement_AndCachedForNextTime()
+        {
+            string guid = CopyTexture("Extra");
+            OptimizationResult first = Analyze(guid);
+            CandidateRecord pending = first.Candidates.FirstOrDefault(record => record.Outcome == CandidateOutcome.NotEvaluated);
+            Assert.IsNotNull(pending, "探索で評価しなかった形式があること: " + first.Reason);
+            CompressionCandidate extra = pending.Candidate;
+
+            TextureAnalysisSettings settings = CreateSettings(CreateLooseProfile());
+            settings.ExtraCandidates = new[] { extra };
+            OptimizationResult evaluated = TextureAnalyzer.Analyze(guid, settings, CancellationToken.None);
+
+            CandidateRecord record = evaluated.Candidates.Single(r => r.Candidate.Equals(extra));
+            Assert.AreNotEqual(CandidateOutcome.NotEvaluated, record.Outcome, "追加の形式は評価済みになる");
+            Assert.IsNotNull(record.Metrics);
+            Assert.AreEqual(1, evaluated.Counters.CandidateImportCount, "インポートするのは追加の形式だけ");
+            Assert.AreEqual(first.Status, evaluated.Status, "判定は変えない");
+            Assert.AreEqual(first.Recommended, evaluated.Recommended, "推奨は変えない");
+            Assert.AreSame(settings.Profile, evaluated.Profile, "結果に判定に使った基準を記録する");
+
+            OptimizationResult again = TextureAnalyzer.Analyze(guid, settings, CancellationToken.None);
+            Assert.AreEqual(0, again.Counters.ImportCount, "2 回目は保存済みの測定値を使う（インポートしない）");
+            Assert.AreEqual(record.Outcome, again.Candidates.Single(r => r.Candidate.Equals(extra)).Outcome);
+
+            // 追加の形式を指定しない通常の解析・再判定でも、保存済みの測定値があれば評価済みとして出す（「未評価」に戻らない）。
+            OptimizationResult plain = Analyze(guid);
+            Assert.AreEqual(0, plain.Counters.ImportCount);
+            Assert.AreEqual(record.Outcome, plain.Candidates.Single(r => r.Candidate.Equals(extra)).Outcome, "通常の解析");
+            Assert.AreEqual(first.Status, plain.Status, "判定は変えない");
+            Assert.AreEqual(first.Recommended, plain.Recommended);
+
+            OptimizationResult rejudged = TextureAnalyzer.Rejudge(guid, CreateSettings(CreateLooseProfile()), CancellationToken.None);
+            Assert.AreEqual(record.Outcome, rejudged.Candidates.Single(r => r.Candidate.Equals(extra)).Outcome, "再判定");
+            Assert.AreEqual(first.Recommended, rejudged.Recommended);
+        }
+
+        [Test]
         public void NonAstcCurrent_IsCached_AndJudgedWithoutImport()
         {
             // NPOT + mipmap の画像は、Android の実効形式が ASTC にならない（RGBA32）ため評価対象外。

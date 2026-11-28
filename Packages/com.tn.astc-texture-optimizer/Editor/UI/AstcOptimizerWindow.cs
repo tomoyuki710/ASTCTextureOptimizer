@@ -466,12 +466,18 @@ namespace AstcTextureOptimizer.Editor
 
         private static void OpenComparison(OptimizationResult result)
         {
-            PreviewTarget first = new PreviewTarget(PreviewSource.Current);
+            PreviewTarget current = new PreviewTarget(PreviewSource.Current);
+            PreviewTarget reference = new PreviewTarget(PreviewSource.Reference);
             CompressionCandidate? candidate = result.Recommended ?? result.ReferenceRecommendation;
-            PreviewTarget second = candidate.HasValue
-                ? new PreviewTarget(PreviewSource.Candidate, candidate.Value)
-                : new PreviewTarget(PreviewSource.Reference);
-            TextureComparisonWindow.Open(result, first, second);
+            if (result.Status == OptimizationStatus.ImproveQuality && candidate.HasValue)
+            {
+                // 画質改善は、今の設定が元画像との差の基準を満たさない素材。提案した形式を元画像とも現行とも比べられるよう 3 枚並べる。
+                TextureComparisonWindow.Open(result, reference, current, new PreviewTarget(PreviewSource.Candidate, candidate.Value));
+                return;
+            }
+
+            PreviewTarget second = candidate.HasValue ? new PreviewTarget(PreviewSource.Candidate, candidate.Value) : reference;
+            TextureComparisonWindow.Open(result, current, second);
         }
     }
 }

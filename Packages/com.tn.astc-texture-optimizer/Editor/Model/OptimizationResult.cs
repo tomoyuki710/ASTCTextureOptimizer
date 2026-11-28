@@ -69,6 +69,9 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>開発・調査用の詳細（基準を外れた指標と値など）。画面には出さない。</summary>
         public List<string> Diagnostics = new List<string>();
 
+        /// <summary>この結果の判定に使った画質の基準（比較ウィンドウで追加の形式を評価するときに同じ基準を使う）。</summary>
+        public QualityProfile Profile;
+
         public int Width;
         public int Height;
         public int MipCount;

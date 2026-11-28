@@ -154,6 +154,22 @@ namespace AstcTextureOptimizer.Editor
             while (Status == AnalysisJobStatus.Running && tick.Elapsed.TotalMilliseconds < budgetMilliseconds);
         }
 
+        /// <summary>
+        /// 同じ素材の結果を差し替える（比較ウィンドウで追加の形式を評価したとき、一覧と開き直した比較にも反映するため）。
+        /// 件数は数え直さない（判定は変わらないため）。同じ素材の結果が無ければ false。
+        /// </summary>
+        public bool TryReplaceResult(OptimizationResult result)
+        {
+            int index = _results.FindIndex(existing => existing.Guid == result.Guid);
+            if (index < 0)
+            {
+                return false;
+            }
+
+            _results[index] = result;
+            return true;
+        }
+
         /// <summary>キャンセルを要求する。次の <see cref="Tick"/>（次の安全な境界）で止まる。</summary>
         public void RequestCancel()
         {

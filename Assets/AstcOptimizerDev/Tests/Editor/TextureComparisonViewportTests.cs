@@ -10,20 +10,84 @@ namespace AstcOptimizerDev.Tests
         private const float PaneHeight = 300f;
 
         [Test]
-        public void ToggleAB_FromSideBySide_SwitchesToSinglePaneShowingB_ThenAlternates()
+        public void ToggleNext_TwoPanes_FromSideBySide_ShowsB_ThenAlternates()
         {
             TextureComparisonViewportState state = new TextureComparisonViewportState();
-            Assert.AreEqual(PreviewLayout.SideBySide, state.Layout, "既定は左右に並べる表示");
+            Assert.AreEqual(PreviewLayout.SideBySide, state.Layout, "既定は並べる表示");
 
-            state.ToggleAB();
-            Assert.AreEqual(PreviewLayout.Toggle, state.Layout, "左右表示では切り替えが見えないため 1 画面表示にする");
-            Assert.IsTrue(state.IsShowingB);
+            state.ToggleNext(2);
+            Assert.AreEqual(PreviewLayout.Toggle, state.Layout, "並べる表示では切り替えが見えないため 1 枚表示にする");
+            Assert.AreEqual(1, state.ShownPane, "B を表示");
 
-            state.ToggleAB();
-            Assert.IsFalse(state.IsShowingB, "1 画面表示では A と B を入れ替える");
-            state.ToggleAB();
-            Assert.IsTrue(state.IsShowingB);
+            state.ToggleNext(2);
+            Assert.AreEqual(0, state.ShownPane, "1 枚表示では A と B を入れ替える");
+            state.ToggleNext(2);
+            Assert.AreEqual(1, state.ShownPane);
             Assert.AreEqual(PreviewLayout.Toggle, state.Layout);
+        }
+
+        [TestCase(1)]
+        [TestCase(2)]
+        [TestCase(3)]
+        public void ComputePaneRects_SplitsEquallyWithGaps(int count)
+        {
+            Rect content = new Rect(10f, 20f, 902f, 300f);
+            Rect[] panes = TextureComparisonView.ComputePaneRects(content, count, 1f);
+
+            Assert.AreEqual(count, panes.Length);
+            Assert.AreEqual(content.x, panes[0].x, 1f, "左端から並べる");
+            for (int i = 0; i < count; i++)
+            {
+                Assert.AreEqual(panes[0].width, panes[i].width, 1f, "幅は等しい（物理ピクセルにそろえる分の 1 以内）");
+                Assert.AreEqual(content.height, panes[i].height, 1f);
+                if (i > 0)
+                {
+                    Assert.Greater(panes[i].x, panes[i - 1].xMax, "ペインの間に隙間がある（重ならない）");
+                }
+            }
+
+            Assert.LessOrEqual(panes[count - 1].xMax, content.xMax + 1f, "表示領域からはみ出さない");
+        }
+
+        [TestCase(0.5f, 4f, TestName = "低い倍率からは 400% に拡大")]
+        [TestCase(1f, 4f, TestName = "100% からも 400% に拡大")]
+        [TestCase(8f, 4f, TestName = "高い倍率では、枠が収まる倍率まで下げる")]
+        [TestCase(16f, 4f, TestName = "さらに高い倍率でも、枠が収まる倍率まで下げる")]
+        public void GetZoomToShowRegion_KeepsRegionInsidePane(float current, float expected)
+        {
+            // 3 枚並べのペイン（幅 327、高さ 556）に 64 ピクセル四方の範囲を示す。余白 1.25 倍で収まる最大は 4.08 倍 → 4 倍。
+            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(current, 4f, new Vector2(64f, 64f), 327f, 556f);
+            Assert.AreEqual(expected, zoom);
+            Assert.LessOrEqual(64f * zoom, 327f, "枠の幅がペインに収まる");
+        }
+
+        [Test]
+        public void GetZoomToShowRegion_NarrowPane_LowersBelowPreferredMinimum()
+        {
+            // 狭いペイン（幅 200）では、400% だと枠（256）がはみ出すので、収まる整数倍（2 倍）にする。
+            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(1f, 4f, new Vector2(64f, 64f), 200f, 600f);
+            Assert.AreEqual(2f, zoom);
+
+            // 1 倍でも収まらない場合は、整数にそろえずに縮小する。
+            float tiny = TextureComparisonViewportState.GetZoomToShowRegion(1f, 4f, new Vector2(64f, 64f), 60f, 600f);
+            Assert.Less(tiny, 1f);
+            Assert.LessOrEqual(64f * tiny, 60f);
+        }
+
+        [Test]
+        public void ToggleNext_ThreePanes_CyclesAToBToC()
+        {
+            TextureComparisonViewportState state = new TextureComparisonViewportState();
+            state.ToggleNext(3);
+            Assert.AreEqual(1, state.ShownPane, "並べる表示から押すと B");
+            state.ToggleNext(3);
+            Assert.AreEqual(2, state.ShownPane, "次は C");
+            state.ToggleNext(3);
+            Assert.AreEqual(0, state.ShownPane, "C の次は A に戻る");
+
+            state.ShownPane = 2;
+            state.ClampShownPane(2);
+            Assert.AreEqual(1, state.ShownPane, "3 枚から 2 枚に減ったら範囲内に収める");
         }
 
         [TestCase(1f)]

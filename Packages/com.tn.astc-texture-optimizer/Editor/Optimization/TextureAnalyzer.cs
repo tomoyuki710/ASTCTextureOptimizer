@@ -23,6 +23,12 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>Local キャッシュ（仕様第10.2節）。null ならキャッシュを使わず、毎回インポートして評価する。</summary>
         public LocalCacheStore Cache;
+
+        /// <summary>
+        /// 探索とは別に評価する形式（比較ウィンドウの「評価する」用）。探索で評価済みの形式は何もしない。
+        /// 判定（推奨・現行維持など）は変えず、その形式の記録だけを評価済みにする。
+        /// </summary>
+        public IReadOnlyList<CompressionCandidate> ExtraCandidates;
     }
 
     /// <summary>解析の進捗（仕様第9.1節の表示項目の一部）。</summary>
@@ -65,7 +71,7 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public static TextureAnalysisRun CreateAnalysisRun(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
-            OptimizationResult result = CreateResult(guid);
+            OptimizationResult result = CreateResult(guid, settings);
             return new TextureAnalysisRun(result, AnalyzeSteps(result, settings, cancellationToken));
         }
 
@@ -90,13 +96,13 @@ namespace AstcTextureOptimizer.Editor
                 throw new ArgumentException("再判定には settings.Cache が必要です。", nameof(settings));
             }
 
-            OptimizationResult result = CreateResult(guid);
+            OptimizationResult result = CreateResult(guid, settings);
             return new TextureAnalysisRun(result, RejudgeSteps(result, settings, cancellationToken));
         }
 
-        private static OptimizationResult CreateResult(string guid)
+        private static OptimizationResult CreateResult(string guid, TextureAnalysisSettings settings)
         {
-            return new OptimizationResult { Guid = guid, Usage = TextureUsage.NotApplicable };
+            return new OptimizationResult { Guid = guid, Usage = TextureUsage.NotApplicable, Profile = settings.Profile };
         }
 
         /// <summary>範囲確認 → 環境確認 → 設定による用途判定（インポート不要の部分）。解析を続けられなければ false。</summary>
@@ -156,13 +162,16 @@ namespace AstcTextureOptimizer.Editor
             }
 
             result.Counters.IsCurrentFromCache = true;
-            CacheOnlyEvaluator evaluator = new CacheOnlyEvaluator(cache.CreateCandidateEvaluator(result.Usage, metricCutoffs, CreateNoInnerEvaluator), result.Usage);
-            foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, CreatePolicy(result.Usage, knownCutoffs), settings.Profile, settings.Search, cancellationToken))
+            CachedCandidateEvaluator cached = cache.CreateCandidateEvaluator(result.Usage, metricCutoffs, CreateNoInnerEvaluator);
+            CacheOnlyEvaluator evaluator = new CacheOnlyEvaluator(cached, result.Usage);
+            IQualityPolicy policy = CreatePolicy(result.Usage, knownCutoffs);
+            foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, policy, settings.Profile, settings.Search, cancellationToken))
             {
                 result.Counters.CandidateCacheHitCount = evaluator.HitCount;
                 yield return StageRejudge;
             }
 
+            FillCachedCandidates(result, cached, policy, settings.Profile, cancellationToken);
             result.Counters.CandidateCacheHitCount = evaluator.HitCount;
         }
 
@@ -240,6 +249,25 @@ namespace AstcTextureOptimizer.Editor
                 ICandidateEvaluator evaluator = cached ?? createImporterEvaluator();
                 foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, policy, settings.Profile, settings.Search, cancellationToken))
                 {
+                    result.Counters.CandidateCacheHitCount = cached?.CacheHitCount ?? 0;
+                    yield return StageEvaluateCandidate;
+                }
+
+                if (cached != null)
+                {
+                    FillCachedCandidates(result, cached, policy, settings.Profile, cancellationToken);
+                }
+
+                bool isSearchCompleted = result.Status != OptimizationStatus.Cancelled;
+                foreach (CompressionCandidate extra in settings.ExtraCandidates ?? Array.Empty<CompressionCandidate>())
+                {
+                    if (!isSearchCompleted || IsEvaluated(result, extra))
+                    {
+                        continue;
+                    }
+
+                    cancellationToken.ThrowIfCancellationRequested();
+                    CandidateSearch.EvaluateAdditional(result, evaluator, policy, settings.Profile, extra, cancellationToken);
                     result.Counters.CandidateCacheHitCount = cached?.CacheHitCount ?? 0;
                     yield return StageEvaluateCandidate;
                 }
@@ -346,6 +374,35 @@ namespace AstcTextureOptimizer.Editor
         private static void Report(TextureAnalysisSettings settings, string assetPath, string stage)
         {
             settings.Progress?.Invoke(new AnalysisProgressInfo { AssetPath = assetPath, Stage = stage });
+        }
+
+        /// <summary>
+        /// 探索で評価しなかった形式でも、保存済みの測定値があれば評価済みとして記録する（インポートしない。判定は変えない）。
+        /// 比較ウィンドウで、前に「評価する」で測った形式などが「未評価」に戻らないようにするため。
+        /// </summary>
+        private static void FillCachedCandidates(OptimizationResult result, CachedCandidateEvaluator cached, IQualityPolicy policy, QualityProfile profile, CancellationToken cancellationToken)
+        {
+            bool isJudged = result.BaselineMetrics != null && result.Status != OptimizationStatus.Cancelled;
+            if (!isJudged)
+            {
+                return;
+            }
+
+            CacheOnlyEvaluator cacheOnly = new CacheOnlyEvaluator(cached, result.Usage);
+            List<CandidateRecord> pending = result.Candidates.Where(record => record.Outcome == CandidateOutcome.NotEvaluated).ToList();
+            foreach (CandidateRecord record in pending)
+            {
+                if (cached.TryGetCached(record.Candidate, record.PayloadBytes, out _))
+                {
+                    CandidateSearch.EvaluateAdditional(result, cacheOnly, policy, profile, record.Candidate, cancellationToken);
+                }
+            }
+        }
+
+        private static bool IsEvaluated(OptimizationResult result, CompressionCandidate candidate)
+        {
+            CandidateRecord record = result.Candidates.FirstOrDefault(existing => existing.Candidate.Equals(candidate));
+            return record?.Metrics != null && record.Metrics.Status == CandidateEvaluationStatus.Evaluated;
         }
 
         private static void SetNonAstcCurrent(OptimizationResult result, string effectiveFormat)
