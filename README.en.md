@@ -331,4 +331,4 @@ The textures in the screenshots are CC0 assets from [Poly Haven](https://polyhav
 
 ## License
 
-Not decided yet.
+MIT License. See [LICENSE](LICENSE).

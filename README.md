@@ -331,4 +331,4 @@ https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.as
 
 ## ライセンス
 
-まだ決めていません。
+MIT License。[LICENSE](LICENSE) を参照してください。
