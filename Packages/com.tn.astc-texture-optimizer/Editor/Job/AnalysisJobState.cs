@@ -40,7 +40,7 @@ namespace AstcTextureOptimizer.Editor
         public List<string> guids = new List<string>();
 
         public SearchSettings search = new SearchSettings();
-        public QualityProfile profile = QualityProfile.CreateStrict();
+        public QualityProfile profile = QualityProfile.CreateStandard();
 
         public int processedCount;
         public int cachedCount;

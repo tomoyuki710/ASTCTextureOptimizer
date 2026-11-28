@@ -185,7 +185,7 @@ namespace AstcOptimizerDev.Tests
                 CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(Size, Size, 1, AstcBlockFormat.Astc4x4),
                 BaselineMetrics = ColorMetrics(0.2),
             };
-            CandidateSearch.Search(result, evaluator, new ColorQualityPolicy(), QualityProfile.CreateStrict(), new SearchSettings(), CancellationToken.None);
+            CandidateSearch.Search(result, evaluator, new ColorQualityPolicy(), new QualityProfile(), new SearchSettings(), CancellationToken.None);
             return result;
         }
 

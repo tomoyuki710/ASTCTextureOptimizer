@@ -56,7 +56,12 @@ namespace AstcTextureOptimizer.Editor
         public TextureUsage Usage;
         public OptimizationStatus Status;
         public string Reason;
+
+        /// <summary>使う人に見せる注意（平易な文。指標名や mip 番号は書かない）。</summary>
         public List<string> Warnings = new List<string>();
+
+        /// <summary>開発・調査用の詳細（基準を外れた指標と値など）。画面には出さない。</summary>
+        public List<string> Diagnostics = new List<string>();
 
         public int Width;
         public int Height;

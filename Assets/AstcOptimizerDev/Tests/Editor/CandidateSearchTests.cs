@@ -11,7 +11,7 @@ namespace AstcOptimizerDev.Tests
     {
         private const int Size = 256;
 
-        private static readonly QualityProfile Profile = QualityProfile.CreateStrict();
+        private static readonly QualityProfile Profile = new QualityProfile();
 
         /// <summary>候補ごとに平均 ΔE を返すモック。未登録の候補は不合格（平均 ΔE 3.0）。</summary>
         private sealed class MockEvaluator : ICandidateEvaluator
@@ -122,7 +122,8 @@ namespace AstcOptimizerDev.Tests
             MockEvaluator evaluator = new MockEvaluator();
             Run(evaluator, result);
             Assert.AreEqual(OptimizationStatus.KeepCurrent, result.Status);
-            Assert.IsNotEmpty(result.Warnings);
+            Assert.IsNotEmpty(result.Diagnostics, "基準を外れた指標は開発用の詳細に残す");
+            Assert.IsEmpty(result.Warnings, "指標名の並んだ詳細は使う人には見せない（理由の文だけで伝える）");
             Assert.IsEmpty(evaluator.Evaluated, "現行が基準未満なら候補を評価しない");
         }
 

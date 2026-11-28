@@ -46,6 +46,12 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
+        /// <summary>
+        /// 画面に出す名前。候補は形式だけ（例: ASTC_8x8）。解析・比較は常に Best なので圧縮 Quality は書かない。
+        /// 内部のキーには一意な <see cref="Name"/> を使う。
+        /// </summary>
+        public string DisplayName => Source == PreviewSource.Candidate ? Candidate.Format.Name : Name;
+
         public bool Equals(PreviewTarget other)
         {
             return Source == other.Source && (Source != PreviewSource.Candidate || Candidate.Equals(other.Candidate));

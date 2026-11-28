@@ -16,6 +16,9 @@ namespace AstcTextureOptimizer.Editor
         // 倍率ボタンは原寸（100%）だけ。それ以上の拡大はマウスホイールで行う。
         private static readonly float[] ZoomButtons = { 1f };
 
+        /// <summary>「B の最も劣化した場所へ」で使う最低倍率。</summary>
+        private const float WorstTileMinimumZoom = 4f;
+
         private readonly TextureComparisonView _view = new TextureComparisonView();
 
         private OptimizationResult _result;
@@ -36,6 +39,12 @@ namespace AstcTextureOptimizer.Editor
         private string _heatmapKey;
 
         private string _error;
+
+        /// <summary>
+        /// 「B の最も劣化した場所へ」で示す範囲（画像座標）。A/B の対象を変えたとき、Fit・100% を押したときに消す
+        /// （ドラッグやホイールでの移動・拡大縮小では残す）。
+        /// </summary>
+        private RectInt? _highlightTile;
 
         public static void Open(OptimizationResult result, PreviewTarget first, PreviewTarget second)
         {
@@ -70,7 +79,7 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            EditorGUILayout.LabelField(_result.AssetPath + "（Assets/ only）", EditorStyles.boldLabel);
+            EditorGUILayout.LabelField(_result.AssetPath, EditorStyles.boldLabel);
             DrawTargetSelector();
             DrawDisplayToolbar();
             if (!string.IsNullOrEmpty(_error))
@@ -87,7 +96,7 @@ namespace AstcTextureOptimizer.Editor
             int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Texture2D secondShown = _state.IsHeatmapVisible ? _heatmapTexture : _secondTexture;
-            bool isChanged = _view.Draw(area, _firstTexture, secondShown, GetFirstLabel(), GetSecondLabel(), mipWidth, mipHeight, _state);
+            bool isChanged = _view.Draw(area, _firstTexture, secondShown, GetFirstLabel(), GetSecondLabel(), mipWidth, mipHeight, _state, _highlightTile);
             EditorGUI.LabelField(infoRect, BuildInfoText(), EditorStyles.miniLabel);
             if (isChanged)
             {
@@ -110,16 +119,8 @@ namespace AstcTextureOptimizer.Editor
 
         private void DrawDisplayToolbar()
         {
+            // mip の選択は当面出さず、常に mip 0（原寸）を表示する（判定も mip 0 だけ）。
             EditorGUILayout.BeginHorizontal(EditorStyles.toolbar);
-            string[] mipNames = Enumerable.Range(0, Math.Max(1, _result.MipCount))
-                .Select(mip => $"mip {mip} ({AstcMemoryEstimator.GetMipWidth(_result.Width, mip)}x{AstcMemoryEstimator.GetMipHeight(_result.Height, mip)})")
-                .ToArray();
-            int mipLevel = EditorGUILayout.Popup(_state.MipLevel, mipNames, EditorStyles.toolbarPopup, GUILayout.Width(140f));
-            if (mipLevel != _state.MipLevel)
-            {
-                OnMipChanged(mipLevel);
-            }
-
             if (GUILayout.Button("Fit", EditorStyles.toolbarButton))
             {
                 OnFitClicked();
@@ -142,7 +143,8 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _state.IsHeatmapVisible = GUILayout.Toggle(_state.IsHeatmapVisible, "差分", EditorStyles.toolbarButton);
-            if (GUILayout.Button("最悪タイルへ", EditorStyles.toolbarButton))
+            GUIContent worstButton = new GUIContent("B の最も劣化した場所へ", "B の画像で元画像との差が最も大きい場所を拡大して表示する");
+            if (GUILayout.Button(worstButton, EditorStyles.toolbarButton))
             {
                 OnWorstTileClicked();
             }
@@ -157,28 +159,25 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.LabelField("B: " + ComparisonLabels.Describe(_targets[_secondIndex], _secondImage, _result, _state.MipLevel), EditorStyles.miniLabel);
         }
 
+        /// <summary>表示倍率だけを出す（表示範囲・pixelsPerPoint・生成回数などの開発用の情報は出さない）。</summary>
         private string BuildInfoText()
         {
             int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
             float zoom = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
-            RectInt visible = _state.GetVisibleTexelRange(mipWidth, mipHeight, pane.x, pane.y);
-            string mode = _state.ZoomMode == PreviewZoomMode.Fit ? "Fit " : string.Empty;
-            string text = $"倍率 {mode}{zoom * 100f:0.#}%（1 テクセル = {zoom:0.###} 物理ピクセル） | 表示サイズ {mipWidth * zoom:0}x{mipHeight * zoom:0} px | "
-                + $"表示範囲 x {visible.xMin}-{visible.xMax}, y {visible.yMin}-{visible.yMax} | pixelsPerPoint {_view.LastPixelsPerPoint:0.##} | "
-                + $"生成 {_provider.Counters.ImportCount} / 復号 {_provider.Counters.DecodeCount} / 指標 {_provider.Counters.MetricsCount}";
-            return text;
+            string mode = _state.ZoomMode == PreviewZoomMode.Fit ? "（全体を表示）" : string.Empty;
+            return $"倍率 {zoom * 100f:0.#}%{mode}";
         }
 
         private string GetFirstLabel()
         {
-            return _targets[_firstIndex].Name;
+            return _targets[_firstIndex].DisplayName;
         }
 
         private string GetSecondLabel()
         {
-            return _state.IsHeatmapVisible ? "差分 ΔE2000（A と B）" : _targets[_secondIndex].Name;
+            return _state.IsHeatmapVisible ? "差分（A と B の色の違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）" : _targets[_secondIndex].DisplayName;
         }
 
         private void OnTargetChanged(int first, int second)
@@ -188,18 +187,15 @@ namespace AstcTextureOptimizer.Editor
             LoadSelected();
         }
 
-        private void OnMipChanged(int mipLevel)
-        {
-            _state.ChangeMip(mipLevel);
-        }
-
         private void OnFitClicked()
         {
+            _highlightTile = null;
             _state.SetFit(AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel));
         }
 
         private void OnZoomClicked(float zoom)
         {
+            _highlightTile = null;
             Vector2 pane = _view.LastPaneSizeInPixels;
             _state.SetFixedZoom(zoom, AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel), pane.x, pane.y);
         }
@@ -211,32 +207,37 @@ namespace AstcTextureOptimizer.Editor
 
         private void OnWorstTileClicked()
         {
-            if (!ComparisonLabels.TryGetWorstTileCenter(_targets[_secondIndex], _result, _state.MipLevel, out Vector2 center))
+            if (!ComparisonLabels.TryGetWorstTile(_targets[_secondIndex], _result, _state.MipLevel, out RectInt tile))
             {
-                _error = "B の局所指標がない（未評価）ため、最悪タイルを表示できない";
+                _error = "B はまだ評価していない形式のため、最も劣化した場所を表示できません。";
                 return;
             }
 
             int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
-            if (_state.ZoomMode == PreviewZoomMode.Fit)
+
+            // 100% などの低い倍率では位置がずれるだけで場所が分からないため、少なくとも 400% に拡大し、枠で示す。
+            float zoom = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
+            if (zoom < WorstTileMinimumZoom)
             {
-                _state.SetFixedZoom(4f, mipWidth, mipHeight, pane.x, pane.y);
+                _state.SetFixedZoom(WorstTileMinimumZoom, mipWidth, mipHeight, pane.x, pane.y);
             }
 
-            _state.CenterOn(center, mipWidth, mipHeight, pane.x, pane.y);
+            _state.CenterOn(tile.center, mipWidth, mipHeight, pane.x, pane.y);
+            _highlightTile = tile;
         }
 
         /// <summary>A/B の対象を読み込む（明示操作時のみ）。保持は表示中の 2 つだけ。</summary>
         private void LoadSelected()
         {
             _error = null;
+            _highlightTile = null;
             PreviewTarget first = _targets[_firstIndex];
             PreviewTarget second = _targets[_secondIndex];
             try
             {
-                EditorUtility.DisplayProgressBar("ASTC 比較", $"比較画像を生成中: {first.Name} / {second.Name}", 0.5f);
+                EditorUtility.DisplayProgressBar("ASTC 比較", $"比較画像を生成中: {first.DisplayName} / {second.DisplayName}", 0.5f);
                 _firstImage = _provider.Load(first);
                 _secondImage = _provider.Load(second);
                 _provider.Retain(first, second);

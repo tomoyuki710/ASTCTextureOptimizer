@@ -8,11 +8,14 @@ namespace AstcTextureOptimizer.Editor
     /// <summary>1 テクスチャの解析条件。</summary>
     public sealed class TextureAnalysisSettings
     {
-        public QualityProfile Profile = QualityProfile.CreateStrict();
+        public QualityProfile Profile = QualityProfile.CreateStandard();
         public MetricsParameters Parameters = MetricsParameters.CreateDefault();
         public SearchSettings Search = new SearchSettings();
 
-        /// <summary>マテリアルから確実に取得できた alpha cutoff。null/空なら不明（アルファ付きは要確認）。</summary>
+        /// <summary>
+        /// 判定に使う alpha cutoff。null/空なら不明で、アルファ付きは半透明として判定する
+        /// （マテリアルからの取得は当面行わないため、通常は空）。
+        /// </summary>
         public IReadOnlyList<double> KnownCutoffs;
 
         /// <summary>進捗の通知先（任意）。同期インポートの前に呼ばれるので、処理中の内容を事前に表示できる。</summary>
@@ -155,7 +158,6 @@ namespace AstcTextureOptimizer.Editor
             }
 
             result.Counters.CandidateCacheHitCount = evaluator.HitCount;
-            ApplyUnknownCutoffIfNeeded(result, settings);
         }
 
         private static ICandidateEvaluator CreateNoInnerEvaluator()
@@ -168,15 +170,6 @@ namespace AstcTextureOptimizer.Editor
             return usage == TextureUsage.ColorWithAlpha
                 ? (IQualityPolicy)new AlphaQualityPolicy(knownCutoffs)
                 : new ColorQualityPolicy();
-        }
-
-        private static void ApplyUnknownCutoffIfNeeded(OptimizationResult result, TextureAnalysisSettings settings)
-        {
-            bool isCutoffUnknown = settings.KnownCutoffs == null || settings.KnownCutoffs.Count == 0;
-            if (result.Usage == TextureUsage.ColorWithAlpha && isCutoffUnknown)
-            {
-                ApplyUnknownCutoff(result);
-            }
         }
 
         /// <summary>
@@ -238,8 +231,6 @@ namespace AstcTextureOptimizer.Editor
 
                 result.Counters.CandidateCacheHitCount = cached?.CacheHitCount ?? 0;
             }
-
-            ApplyUnknownCutoffIfNeeded(result, settings);
         }
 
         private static TextureCacheSession OpenCache(OptimizationResult result, TextureAnalysisSettings settings, AndroidEnvironmentReport environment)
@@ -336,24 +327,6 @@ namespace AstcTextureOptimizer.Editor
             }
 
             return session.CreateCandidateEvaluator(metricCutoffs, result.AssetPath, candidateLimit, settings.Progress);
-        }
-
-        /// <summary>
-        /// アルファ付きで cutoff が不明な場合（仕様第6.5節）: 半透明としての判定結果は参考推奨とし、要確認にする。
-        /// </summary>
-        private static void ApplyUnknownCutoff(OptimizationResult result)
-        {
-            const string warning = "alpha cutoff が不明（マテリアルからの取得は未対応）。カットアウトで使う場合の境界変化は判定していない";
-            result.Warnings.Add(warning);
-            if (result.Status != OptimizationStatus.Recommend)
-            {
-                return;
-            }
-
-            result.ReferenceRecommendation = result.Recommended;
-            result.Recommended = null;
-            result.Status = OptimizationStatus.ReviewRequired;
-            result.Reason = $"cutoff 不明のため要確認（半透明として評価した参考推奨: {result.ReferenceRecommendation.Value.Name}）";
         }
 
         private static void Report(TextureAnalysisSettings settings, string assetPath, string stage)

@@ -116,7 +116,7 @@ namespace AstcOptimizerDev.Tests
         {
             string guid = CopyTexture("Cancel");
             SearchSettings compare = new SearchSettings { CompareAll = true };
-            AnalysisJob job = new AnalysisJob(new List<string> { guid }, compare, QualityProfile.CreateStrict(), _cache, _stateStore);
+            AnalysisJob job = new AnalysisJob(new List<string> { guid }, compare, new QualityProfile(), _cache, _stateStore);
 
             int ticks = 0;
             while (job.LastProgress == null || job.LastProgress.Candidate == null || job.LastProgress.CandidateIndex < 2)
@@ -205,7 +205,7 @@ namespace AstcOptimizerDev.Tests
         /// <summary>テスト画像は既定の Strict では現行が不合格で候補を評価しないため、緩い閾値を使う。</summary>
         private static QualityProfile CreateLooseProfile()
         {
-            QualityProfile profile = QualityProfile.CreateStrict();
+            QualityProfile profile = new QualityProfile();
             profile.ColorSsimMin = 0;
             profile.ColorMeanDeltaEMax = 1000;
             profile.ColorP99DeltaEMax = 1000;

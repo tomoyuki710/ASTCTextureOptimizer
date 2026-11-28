@@ -131,8 +131,8 @@ namespace AstcTextureOptimizer.Editor
             {
                 // 仕様第6.1節: 現行が絶対閾値に達していない場合は警告し、現行設定を維持する。
                 result.Status = OptimizationStatus.KeepCurrent;
-                result.Reason = "現行が絶対閾値を満たしていないため現行設定を維持";
-                result.Warnings.AddRange(baselineVerdict.Reasons);
+                result.Reason = "今の設定でも元画像との差が基準を超えているため、変更を提案しない（これより小さい形式では画質がさらに下がる）";
+                result.Diagnostics.AddRange(baselineVerdict.Reasons);
                 yield break;
             }
 
@@ -206,7 +206,7 @@ namespace AstcTextureOptimizer.Editor
                 result.RecommendedBytes = selected.PayloadBytes;
                 result.Reason = settings.FastestPassing
                     ? "合格した最小容量の候補（Fastest Passing: 速度優先）"
-                    : $"評価した候補（{settings.Mode} モード）のうち、画質基準を満たす最小容量の候補";
+                    : "画質の基準を満たす形式のうち、最も容量が小さいもの";
                 foreach (string warning in selected.Metrics != null ? policy.Evaluate(selected.Metrics, baseline, profile).Warnings : new List<string>())
                 {
                     AddWarning(result, warning);
@@ -214,12 +214,12 @@ namespace AstcTextureOptimizer.Editor
 
                 if (hasUndeterminable)
                 {
-                    AddWarning(result, "より小さい容量に判定不能の候補がある（要確認）");
+                    AddWarning(result, "より小さい形式に、自動では判定できないものがある（要確認）");
                 }
 
                 if (hasMissing)
                 {
-                    AddWarning(result, "より小さい容量に未評価の候補がある（Analyze で評価すると推奨が小さくなる可能性がある）");
+                    AddWarning(result, "より小さい形式に未評価のものがある（解析し直すと、もっと小さい形式が推奨される可能性がある）");
                 }
             }
 
@@ -244,7 +244,7 @@ namespace AstcTextureOptimizer.Editor
             }
 
             result.Status = OptimizationStatus.KeepCurrent;
-            result.Reason = hasSmallerGroup ? "現行より小さい候補はすべて画質基準を満たさない" : "現行より小さい候補がない";
+            result.Reason = hasSmallerGroup ? "今より小さい形式は、どれも画質の基準を満たさない" : "今より小さい形式がない";
         }
 
         /// <summary>
@@ -263,11 +263,8 @@ namespace AstcTextureOptimizer.Editor
             PolicyVerdict baselineVerdict = policy.CheckBaseline(baseline, profile);
             if (baselineVerdict.Outcome != PolicyOutcome.Pass)
             {
-                AddWarning(result, "現行が絶対閾値を満たしていない（Compare のため候補は評価する）");
-                foreach (string reason in baselineVerdict.Reasons)
-                {
-                    AddWarning(result, reason);
-                }
+                AddWarning(result, "今の設定でも元画像との差が基準を超えている（Compare のため候補は評価する）");
+                result.Diagnostics.AddRange(baselineVerdict.Reasons);
             }
 
             List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
@@ -307,7 +304,7 @@ namespace AstcTextureOptimizer.Editor
             result.Recommended = null;
             result.ReferenceRecommendation = reference?.Candidate;
             result.Reason = reference != null
-                ? $"Compare: {result.Candidates.Count} 候補を評価（参考: 現行より小さい合格候補の最小は {reference.Candidate.Name}。推奨・設定変更はしない）"
+                ? $"Compare: {result.Candidates.Count} 候補を評価（参考: 現行より小さい合格候補の最小は {reference.Candidate.Format.Name}。推奨・設定変更はしない）"
                 : $"Compare: {result.Candidates.Count} 候補を評価（現行より小さい合格候補なし。推奨・設定変更はしない）";
         }
 
@@ -442,7 +439,7 @@ namespace AstcTextureOptimizer.Editor
 
             result.Status = OptimizationStatus.Cancelled;
             result.Recommended = null;
-            result.Reason = $"キャンセルされた（{firstPending.Name} 以降は未評価）";
+            result.Reason = $"キャンセルされた（{firstPending.Format.Name} 以降は未評価）";
         }
 
         private static void AddNotEvaluated(OptimizationResult result, IEnumerable<CompressionCandidate> candidates, long bytes, string reason)

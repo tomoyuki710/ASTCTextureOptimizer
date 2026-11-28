@@ -20,7 +20,10 @@ namespace AstcTextureOptimizer.Editor
 
             foreach (MipColorMetrics mip in baseline.ColorMips)
             {
-                ColorChecks.CheckAbsolute(mip, profile, $"現行 mip {mip.MipLevel}", verdict);
+                if (ColorChecks.IsJudgedMip(mip.MipLevel, profile))
+                {
+                    ColorChecks.CheckAbsolute(mip, profile, $"現行 mip {mip.MipLevel}", verdict);
+                }
             }
 
             return verdict;
@@ -43,6 +46,11 @@ namespace AstcTextureOptimizer.Editor
 
             for (int i = 0; i < candidate.ColorMips.Count; i++)
             {
+                if (!ColorChecks.IsJudgedMip(candidate.ColorMips[i].MipLevel, profile))
+                {
+                    continue;
+                }
+
                 ColorChecks.Check(candidate.ColorMips[i], baseline.ColorMips[i], profile, $"mip {i}", verdict);
             }
 
@@ -58,6 +66,12 @@ namespace AstcTextureOptimizer.Editor
     /// <summary>色指標の閾値判定（不透明の色、およびアルファ合成結果の色に共通）。</summary>
     public static class ColorChecks
     {
+        /// <summary>合否の判定に使う mip か（<see cref="QualityProfile.JudgeTopMipOnly"/> なら mip 0 だけ）。</summary>
+        public static bool IsJudgedMip(int mipLevel, QualityProfile profile)
+        {
+            return !profile.JudgeTopMipOnly || mipLevel == 0;
+        }
+
         public static bool IsAbsoluteMip(int width, int height, QualityProfile profile)
         {
             return Math.Min(width, height) >= profile.AbsoluteThresholdMinimumSide;
@@ -91,7 +105,8 @@ namespace AstcTextureOptimizer.Editor
             bool isEdgeRisk = candidate.HighEdgeTileCount > 0;
             if (isEdgeRisk && candidate.MipLevel == 0)
             {
-                verdict.Warnings.Add($"{label}: 文字・細線・エッジの強いタイルが {candidate.HighEdgeTileCount} 個あり、数値評価で劣化を検出しきれない可能性がある（目視確認を推奨）");
+                // 使う人に見せる文なので、指標名・mip 番号・タイル数は書かない（同じ文は呼び出し側で 1 つにまとめられる）。
+                verdict.Warnings.Add("文字や細い線、くっきりした境目が多い画像のため、数値の評価では劣化を見落とす可能性がある（「比較」で目で確認することを推奨）");
             }
         }
 

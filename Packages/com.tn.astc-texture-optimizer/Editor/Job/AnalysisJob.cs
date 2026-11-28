@@ -298,7 +298,7 @@ namespace AstcTextureOptimizer.Editor
 
         private static QualityProfile Copy(QualityProfile source)
         {
-            QualityProfile profile = source ?? QualityProfile.CreateStrict();
+            QualityProfile profile = source ?? QualityProfile.CreateStandard();
             return UnityEngine.JsonUtility.FromJson<QualityProfile>(UnityEngine.JsonUtility.ToJson(profile));
         }
     }

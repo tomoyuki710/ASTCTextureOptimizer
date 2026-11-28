@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using System.Linq;
 using UnityEngine;
 
@@ -10,7 +9,9 @@ namespace AstcTextureOptimizer.Editor
     {
         private const double BytesPerMiB = 1048576.0;
 
-        /// <summary>選択肢: 参照、現行、全候補（6 形式 x 3 Quality）。未評価の候補も表示できる（指標は未評価と表示）。</summary>
+        /// <summary>
+        /// 選択肢: 参照、現行、Best の 6 形式（解析は常に Best のため、Fast / Normal は出さない）。未評価の候補も表示できる。
+        /// </summary>
         public static List<PreviewTarget> GetTargets()
         {
             List<PreviewTarget> targets = new List<PreviewTarget>
@@ -18,7 +19,7 @@ namespace AstcTextureOptimizer.Editor
                 new PreviewTarget(PreviewSource.Reference),
                 new PreviewTarget(PreviewSource.Current),
             };
-            foreach (CompressionCandidate candidate in CandidateSearch.GetCandidates(SearchMode.Exhaustive))
+            foreach (CompressionCandidate candidate in CandidateSearch.GetCandidates(SearchMode.Best))
             {
                 targets.Add(new PreviewTarget(PreviewSource.Candidate, candidate));
             }
@@ -31,36 +32,35 @@ namespace AstcTextureOptimizer.Editor
         {
             if (target.Source != PreviewSource.Candidate)
             {
-                return target.Source == PreviewSource.Current ? $"現行（{result.CurrentFormat}/{result.CurrentQuality}）" : target.Name;
+                return target.Source == PreviewSource.Current ? $"現行（{result.CurrentFormat}）" : target.DisplayName;
             }
 
             string recommended = result.Recommended.HasValue && result.Recommended.Value.Equals(target.Candidate) ? " ★推奨" : string.Empty;
-            return $"{target.Name} [{DescribeOutcome(FindRecord(result, target.Candidate))}]{recommended}";
+            return $"{target.DisplayName} [{DescribeOutcome(FindRecord(result, target.Candidate))}]{recommended}";
         }
 
-        /// <summary>ペインのラベル: 名称 / 形式 / 実効寸法 / mip / ペイロード / 指標 / 判定。</summary>
+        /// <summary>
+        /// ペインのラベル: 名称（判定付き） / 寸法 / 容量。使う人に見せる文なので、指標の値（SSIM・ΔE など）と mip 番号は書かない。
+        /// </summary>
         public static string Describe(PreviewTarget target, PreviewImage image, OptimizationResult result, int mipLevel)
         {
-            string format = image != null ? image.Format.ToString() : "未生成";
             int width = AstcMemoryEstimator.GetMipWidth(result.Width, mipLevel);
             int height = AstcMemoryEstimator.GetMipHeight(result.Height, mipLevel);
             string payload = image != null ? $"{image.PayloadBytes / BytesPerMiB:0.###} MiB" : "-";
-            string metrics = target.Source == PreviewSource.Reference ? "指標: -（比較の基準）" : DescribeMetrics(GetMetrics(target, result), mipLevel);
-            string outcome = target.Source == PreviewSource.Candidate ? DescribeOutcome(FindRecord(result, target.Candidate)) : (target.Source == PreviewSource.Current ? "現行" : "基準");
-            return $"{GetOptionName(target, result)} | {format} | {width}x{height} (mip {mipLevel}/{result.MipCount - 1}) | {payload} | {metrics} | {outcome}";
+            return $"{GetOptionName(target, result)} | {width}x{height} | {payload}";
         }
 
-        /// <summary>局所劣化が最も大きいタイルの中心（画像座標）。指標がなければ false。</summary>
-        public static bool TryGetWorstTileCenter(PreviewTarget target, OptimizationResult result, int mipLevel, out Vector2 center)
+        /// <summary>局所劣化が最も大きいタイルの範囲（画像座標。左下が原点）。指標がなければ false。</summary>
+        public static bool TryGetWorstTile(PreviewTarget target, OptimizationResult result, int mipLevel, out RectInt tile)
         {
             MipColorMetrics metrics = GetColorMetrics(GetMetrics(target, result), mipLevel);
             if (metrics == null || metrics.TileSize == 0)
             {
-                center = default;
+                tile = default;
                 return false;
             }
 
-            center = new Vector2(metrics.WorstTileX + (metrics.TileSize / 2f), metrics.WorstTileY + (metrics.TileSize / 2f));
+            tile = new RectInt(metrics.WorstTileX, metrics.WorstTileY, metrics.TileSize, metrics.TileSize);
             return true;
         }
 
@@ -106,23 +106,6 @@ namespace AstcTextureOptimizer.Editor
                 .FirstOrDefault();
         }
 
-        private static string DescribeMetrics(CandidateMetrics metrics, int mipLevel)
-        {
-            MipColorMetrics color = GetColorMetrics(metrics, mipLevel);
-            if (color == null)
-            {
-                return "指標: 未評価";
-            }
-
-            string text = $"SSIM {F(color.Ssim)} ΔE 平均 {F(color.MeanDeltaE)} p99 {F(color.P99DeltaE)} タイル SSIM {F(color.MinTileSsim)}";
-            if (metrics.Usage == TextureUsage.ColorWithAlpha)
-            {
-                text = $"αMAE {F(metrics.AlphaMips[mipLevel].AlphaMae)} " + text;
-            }
-
-            return text;
-        }
-
         private static string DescribeOutcome(CandidateRecord record)
         {
             if (record == null)
@@ -143,11 +126,6 @@ namespace AstcTextureOptimizer.Editor
                 default:
                     return "未評価";
             }
-        }
-
-        private static string F(double? value)
-        {
-            return value.HasValue ? value.Value.ToString("0.####", CultureInfo.InvariantCulture) : "-";
         }
     }
 }

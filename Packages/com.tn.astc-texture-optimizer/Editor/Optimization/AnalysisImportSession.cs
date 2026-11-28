@@ -188,7 +188,7 @@ namespace AstcTextureOptimizer.Editor
                 {
                     AssetPath = AssetPath,
                     Stage = "候補の圧縮・復号・画質評価",
-                    Candidate = candidate.Name,
+                    Candidate = candidate.Format.Name,
                     CandidateIndex = _evaluatedCount,
                     CandidateLimit = CandidateLimit,
                 });

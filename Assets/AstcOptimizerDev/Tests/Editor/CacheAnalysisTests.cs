@@ -199,7 +199,7 @@ namespace AstcOptimizerDev.Tests
         /// </summary>
         private static QualityProfile CreateLooseProfile()
         {
-            QualityProfile profile = QualityProfile.CreateStrict();
+            QualityProfile profile = new QualityProfile();
             profile.ColorSsimMin = 0;
             profile.ColorMeanDeltaEMax = 1000;
             profile.ColorP99DeltaEMax = 1000;
@@ -293,7 +293,7 @@ namespace AstcOptimizerDev.Tests
 
         private TextureAnalysisSettings CreateSettings(QualityProfile profile = null)
         {
-            return new TextureAnalysisSettings { Cache = _store, Profile = profile ?? QualityProfile.CreateStrict() };
+            return new TextureAnalysisSettings { Cache = _store, Profile = profile ?? new QualityProfile() };
         }
 
         /// <summary>緩い閾値で解析する（候補を評価・保存させるため）。</summary>

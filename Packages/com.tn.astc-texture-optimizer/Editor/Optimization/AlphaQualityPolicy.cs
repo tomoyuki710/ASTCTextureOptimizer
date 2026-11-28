@@ -5,8 +5,9 @@ namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
     /// アルファ付き色テクスチャの判定（仕様第6.5節、第6.7節 Alpha/Cutout）。
-    /// cutoff が既知の場合のみ分類不一致・面積差を判定に使う。cutoff 不明の場合は半透明としての判定のみ行い、
-    /// 最終状態は呼び出し側で「要確認」にする（HasKnownCutoff = false）。
+    /// cutoff が既知の場合のみ分類不一致・面積差を判定に使う。cutoff 不明の場合は半透明としての判定のみ行う。
+    /// マテリアルからの cutoff の取得は当面行わない（2026-11-28 のユーザー判断）ため、通常は半透明としての判定になり、
+    /// 要確認にはしない（カットアウトで使う場合の境界の変化は判定していない）。
     /// </summary>
     public sealed class AlphaQualityPolicy : IQualityPolicy
     {
@@ -32,6 +33,11 @@ namespace AstcTextureOptimizer.Editor
 
             foreach (MipAlphaMetrics mip in baseline.AlphaMips)
             {
+                if (!ColorChecks.IsJudgedMip(mip.MipLevel, profile))
+                {
+                    continue;
+                }
+
                 string label = $"現行 mip {mip.MipLevel}";
                 CheckAlphaAbsolute(mip, profile, label, verdict);
                 CheckCutoffsAbsolute(mip, profile, label, verdict);
@@ -62,6 +68,11 @@ namespace AstcTextureOptimizer.Editor
             for (int i = 0; i < candidate.AlphaMips.Count; i++)
             {
                 MipAlphaMetrics mip = candidate.AlphaMips[i];
+                if (!ColorChecks.IsJudgedMip(mip.MipLevel, profile))
+                {
+                    continue;
+                }
+
                 MipAlphaMetrics baselineMip = baseline.AlphaMips[i];
                 string label = $"mip {i}";
 

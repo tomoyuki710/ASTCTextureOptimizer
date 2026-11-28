@@ -5,7 +5,7 @@ namespace AstcOptimizerDev.Tests
 {
     public class QualityPolicyTests
     {
-        private static readonly QualityProfile Profile = QualityProfile.CreateStrict();
+        private static readonly QualityProfile Profile = new QualityProfile();
         private static readonly ColorQualityPolicy ColorPolicy = new ColorQualityPolicy();
 
         internal static MipColorMetrics Mip(int level, int size, double mean, double p99, double? ssim = 0.999, double? tileSsim = 0.99)
@@ -66,6 +66,63 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
+        public void Profiles_AreOrderedFromStrictToLoose()
+        {
+            QualityProfile[] ordered = { QualityProfile.CreateStrict(), QualityProfile.CreateStandard(), QualityProfile.CreateLoose() };
+            for (int i = 1; i < ordered.Length; i++)
+            {
+                QualityProfile stricter = ordered[i - 1];
+                QualityProfile looser = ordered[i];
+                string pair = $"{stricter.ProfileId} → {looser.ProfileId}";
+
+                // 下限は緩いほど小さく、上限は緩いほど大きい（同じ値は許す）。
+                Assert.GreaterOrEqual(stricter.ColorSsimMin, looser.ColorSsimMin, pair);
+                Assert.GreaterOrEqual(stricter.ColorTileSsimMin, looser.ColorTileSsimMin, pair);
+                Assert.LessOrEqual(stricter.ColorMeanDeltaEMax, looser.ColorMeanDeltaEMax, pair);
+                Assert.LessOrEqual(stricter.ColorP99DeltaEMax, looser.ColorP99DeltaEMax, pair);
+                Assert.LessOrEqual(stricter.ColorSsimDropMax, looser.ColorSsimDropMax, pair);
+                Assert.LessOrEqual(stricter.ColorP99IncreaseMax, looser.ColorP99IncreaseMax, pair);
+                Assert.LessOrEqual(stricter.AlphaMaeMax, looser.AlphaMaeMax, pair);
+                Assert.LessOrEqual(stricter.AlphaP99Max, looser.AlphaP99Max, pair);
+                Assert.LessOrEqual(stricter.AlphaP99IncreaseMax, looser.AlphaP99IncreaseMax, pair);
+                Assert.LessOrEqual(stricter.AlphaMismatchRateMax, looser.AlphaMismatchRateMax, pair);
+                Assert.LessOrEqual(stricter.AlphaAreaDifferenceMaxPp, looser.AlphaAreaDifferenceMaxPp, pair);
+                Assert.LessOrEqual(stricter.SmallMipMeanDeltaEIncreaseMax, looser.SmallMipMeanDeltaEIncreaseMax, pair);
+            }
+
+            Assert.AreEqual("Standard", QualityProfile.Create(default).ProfileId, "既定（enum の 0）は Standard");
+        }
+
+        [Test]
+        public void JudgeTopMipOnly_IgnoresLowerMips()
+        {
+            // mip 0 は合格、mip 1（128x128）は平均 ΔE と SSIM が閾値外。
+            CandidateMetrics baseline = Color(Mip(0, 256, 0.3, 2.0, 0.999), Mip(1, 128, 0.3, 2.0, 0.999));
+            CandidateMetrics candidate = Color(Mip(0, 256, 0.6, 2.4, 0.998), Mip(1, 128, 1.5, 2.4, 0.97));
+
+            QualityProfile topOnly = new QualityProfile();
+            Assert.IsTrue(topOnly.JudgeTopMipOnly, "当面の既定は mip 0 だけで判定する。");
+            PolicyVerdict verdict = ColorPolicy.Evaluate(candidate, baseline, topOnly);
+            Assert.AreEqual(PolicyOutcome.Pass, verdict.Outcome, string.Join("\n", verdict.Reasons));
+
+            QualityProfile allMips = new QualityProfile();
+            allMips.JudgeTopMipOnly = false;
+            Assert.AreEqual(PolicyOutcome.Fail, ColorPolicy.Evaluate(candidate, baseline, allMips).Outcome);
+        }
+
+        [Test]
+        public void JudgeTopMipOnly_BaselineIgnoresLowerMips()
+        {
+            CandidateMetrics baseline = Color(Mip(0, 256, 0.3, 2.0, 0.999), Mip(1, 128, 1.5, 2.0, 0.97));
+
+            Assert.AreEqual(PolicyOutcome.Pass, ColorPolicy.CheckBaseline(baseline, new QualityProfile()).Outcome);
+
+            QualityProfile allMips = new QualityProfile();
+            allMips.JudgeTopMipOnly = false;
+            Assert.AreEqual(PolicyOutcome.Fail, ColorPolicy.CheckBaseline(baseline, allMips).Outcome);
+        }
+
+        [Test]
         public void SmallMip_OnlyRelativeToBaseline()
         {
             // 4x4 の mip は絶対閾値（平均 ΔE ≤ 1.0）を適用せず、現行比のみ。
@@ -118,6 +175,31 @@ namespace AstcOptimizerDev.Tests
             CandidateMetrics baseline = Alpha(0.002, 0.01, 0.0);
             PolicyVerdict verdict = new AlphaQualityPolicy(new double[0]).Evaluate(Alpha(0.02, 0.04, 0.0), baseline, Profile);
             Assert.AreEqual(PolicyOutcome.Fail, verdict.Outcome);
+        }
+
+        [Test]
+        public void JudgeTopMipOnly_Alpha_IgnoresLowerMips()
+        {
+            CandidateMetrics baseline = Alpha(0.002, 0.01, 0.0);
+            baseline.AlphaMips.Add(AlphaMip(1, 0.002, 0.01));
+            CandidateMetrics candidate = Alpha(0.003, 0.015, 0.0);
+            candidate.AlphaMips.Add(AlphaMip(1, 0.05, 0.2)); // mip 1 のアルファ MAE・p99 が閾値外
+
+            AlphaQualityPolicy policy = new AlphaQualityPolicy(new[] { 0.5 });
+            PolicyVerdict verdict = policy.Evaluate(candidate, baseline, new QualityProfile());
+            Assert.AreEqual(PolicyOutcome.Pass, verdict.Outcome, string.Join("\n", verdict.Reasons));
+
+            QualityProfile allMips = new QualityProfile();
+            allMips.JudgeTopMipOnly = false;
+            Assert.AreEqual(PolicyOutcome.Fail, policy.Evaluate(candidate, baseline, allMips).Outcome);
+        }
+
+        private static MipAlphaMetrics AlphaMip(int level, double mae, double p99)
+        {
+            MipAlphaMetrics mip = new MipAlphaMetrics { MipLevel = level, Width = 128, Height = 128, AlphaMae = mae, AlphaP99 = p99, AlphaMax = p99 };
+            mip.Cutoffs.Add(new CutoffMetrics { Cutoff = 0.5, MismatchRate = 0.0, AreaDifferencePp = 0.1 });
+            mip.Composites.Add(new CompositeMetrics { Background = "sRGB0", Color = Mip(level, 128, 0.3, 2.0) });
+            return mip;
         }
 
         private static CandidateMetrics Alpha(double mae, double p99, double mismatch)
