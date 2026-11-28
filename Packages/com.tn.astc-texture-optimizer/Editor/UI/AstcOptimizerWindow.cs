@@ -41,6 +41,14 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>キャッシュの件数と容量（開いたとき・ジョブが変わったとき・削除の後だけ数え直す）。</summary>
         private CacheStatistics _cacheStatistics;
 
+        private const string ApplyRecordTooltip = "元に戻すための記録は、プロジェクトの Library フォルダに保存します。"
+            + "Library を消すと、このツールからは元に戻せません（Git などで戻してください）。";
+
+        private readonly TextureSettingsApplier _applier = new TextureSettingsApplier(new ApplyManifestStore());
+
+        /// <summary>適用済みの素材（GUID → 適用した形式）。開いたとき・ジョブが変わったとき・適用・復元の後に読み直す。</summary>
+        private readonly Dictionary<string, string> _applied = new Dictionary<string, string>();
+
         [MenuItem("Tools/ASTC Texture Optimizer")]
         private static void InspectorOpen()
         {
@@ -64,6 +72,7 @@ namespace AstcTextureOptimizer.Editor
             _lastState = AnalysisJobRunner.LoadLastState();
             AnalysisJobRunner.Changed += OnJobChanged;
             RefreshCacheStatistics();
+            RefreshApplied();
 
             // 開き直し・domain reload の後は、以前の操作の知らせを残さない（実行中のジョブがあれば残す）。
             if (!AnalysisJobRunner.IsRunning)
@@ -87,6 +96,7 @@ namespace AstcTextureOptimizer.Editor
             DrawSettings();
             DrawCache();
             DrawSummary();
+            DrawApplyActions();
             DrawResults();
         }
 
@@ -97,6 +107,7 @@ namespace AstcTextureOptimizer.Editor
                 _lastState = AnalysisJobRunner.LoadLastState();
                 ClearJobMessage();
                 RefreshCacheStatistics();
+                RefreshApplied();
             }
 
             Repaint();
@@ -342,6 +353,7 @@ namespace AstcTextureOptimizer.Editor
 
         private void DrawResults()
         {
+            bool canModify = TextureSettingsApplier.CanModifyNow(out _);
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
             foreach (OptimizationResult result in Results)
             {
@@ -356,8 +368,10 @@ namespace AstcTextureOptimizer.Editor
                 }
 
                 StatusBadge.DrawLayout(result.Status);
+                DrawRowAction(result, canModify);
                 string tooltip = DescribeWarnings(result);
-                EditorGUILayout.LabelField(new GUIContent(DescribeRow(result), tooltip), EditorStyles.miniLabel);
+                string applied = _applied.TryGetValue(result.Guid, out string appliedFormat) ? $"【適用済み: {appliedFormat}】" : string.Empty;
+                EditorGUILayout.LabelField(new GUIContent(applied + DescribeRow(result), tooltip), EditorStyles.miniLabel);
                 EditorGUILayout.EndHorizontal();
             }
 
@@ -368,6 +382,256 @@ namespace AstcTextureOptimizer.Editor
         private static string DescribeWarnings(OptimizationResult result)
         {
             return result.Warnings.Count > 0 ? "注意:\n" + string.Join("\n", result.Warnings) : string.Empty;
+        }
+
+        /// <summary>「推奨をまとめて適用」「適用したものをすべて元に戻す」（どちらも確認ダイアログ付き）。</summary>
+        private void DrawApplyActions()
+        {
+            if (Results.Count == 0 && _applied.Count == 0)
+            {
+                return;
+            }
+
+            List<OptimizationResult> targets = GetBulkApplyTargets();
+            long saving = targets.Sum(result => result.SavedBytes);
+            bool canModify = TextureSettingsApplier.CanModifyNow(out string busy);
+            string disabledNote = canModify ? string.Empty : "\n" + busy;
+            EditorGUILayout.BeginHorizontal();
+            using (new EditorGUI.DisabledScope(!canModify || targets.Count == 0))
+            {
+                string label = $"推奨をまとめて適用（{targets.Count} 件・{saving / BytesPerMiB:0.##} MiB 削減）";
+                if (GUILayout.Button(new GUIContent(label, ApplyRecordTooltip + disabledNote)))
+                {
+                    OnApplyAllClicked();
+                }
+            }
+
+            using (new EditorGUI.DisabledScope(!canModify || _applied.Count == 0))
+            {
+                if (GUILayout.Button(new GUIContent($"適用したものをすべて元に戻す（{_applied.Count} 件）", ApplyRecordTooltip + disabledNote)))
+                {
+                    OnRestoreAllClicked();
+                }
+            }
+
+            EditorGUILayout.EndHorizontal();
+        }
+
+        /// <summary>行ごとの「適用」（推奨・画質改善）または「元に戻す」（適用済み）。</summary>
+        private void DrawRowAction(OptimizationResult result, bool canModify)
+        {
+            bool isApplied = _applied.ContainsKey(result.Guid);
+            using (new EditorGUI.DisabledScope(!canModify))
+            {
+                if (isApplied)
+                {
+                    if (GUILayout.Button(new GUIContent("元に戻す", ApplyRecordTooltip), GUILayout.Width(64f)))
+                    {
+                        OnRestoreClicked(result.Guid);
+                    }
+
+                    return;
+                }
+
+                using (new EditorGUI.DisabledScope(!TextureSettingsApplier.IsApplicable(result, true)))
+                {
+                    if (GUILayout.Button(new GUIContent("適用", ApplyRecordTooltip), GUILayout.Width(64f)))
+                    {
+                        OnApplyClicked(result);
+                    }
+                }
+            }
+        }
+
+        /// <summary>まとめて適用する対象: 「推奨」（容量が減る）で、まだ適用していないもの。画質改善は個別の操作だけ。</summary>
+        private List<OptimizationResult> GetBulkApplyTargets()
+        {
+            return Results.Where(result => TextureSettingsApplier.IsApplicable(result, false) && !_applied.ContainsKey(result.Guid)).ToList();
+        }
+
+        private void RefreshApplied()
+        {
+            _applied.Clear();
+            foreach (string guid in _applier.Store.GetGuids())
+            {
+                if (_applier.Store.TryLoad(guid, out ApplyManifest manifest))
+                {
+                    _applied[guid] = manifest.appliedFormat;
+                }
+            }
+        }
+
+        // 適用・復元は再インポートを伴うため、描画の途中ではなく描画の後に行う。
+        private void OnApplyClicked(OptimizationResult result)
+        {
+            EditorApplication.delayCall += () => ApplyOne(result);
+        }
+
+        private void OnRestoreClicked(string guid)
+        {
+            EditorApplication.delayCall += () => RestoreOne(guid);
+        }
+
+        private void OnApplyAllClicked()
+        {
+            EditorApplication.delayCall += ApplyAll;
+        }
+
+        private void OnRestoreAllClicked()
+        {
+            EditorApplication.delayCall += RestoreAll;
+        }
+
+        private void ApplyOne(OptimizationResult result)
+        {
+            if (result.Status == OptimizationStatus.ImproveQuality)
+            {
+                string name = Path.GetFileName(result.AssetPath);
+                string message = $"{name} を {result.Recommended?.Format.Name}（画質優先）に変更します。\n"
+                    + $"画質は上がりますが、テクスチャのメモリが {result.IncreasedPercent:0.#}%（{result.IncreasedBytes / BytesPerMiB:0.##} MiB）増えます。\n\n"
+                    + ApplyRecordTooltip;
+                if (!EditorUtility.DisplayDialog("画質改善を適用", message, "適用する", "キャンセル"))
+                {
+                    return;
+                }
+            }
+
+            ApplyReport report = _applier.Apply(result, true);
+            FinishOperation(new List<ApplyReport> { report });
+        }
+
+        private void RestoreOne(string guid)
+        {
+            ApplyReport report = _applier.Restore(guid, false);
+            if (report.Outcome == ApplyOutcome.Conflict)
+            {
+                string message = $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\n元に戻しますか？";
+                if (EditorUtility.DisplayDialog("元に戻す", message, "元に戻す", "キャンセル"))
+                {
+                    report = _applier.Restore(guid, true);
+                }
+            }
+
+            FinishOperation(new List<ApplyReport> { report });
+        }
+
+        private void ApplyAll()
+        {
+            List<OptimizationResult> targets = GetBulkApplyTargets();
+            if (targets.Count == 0)
+            {
+                return;
+            }
+
+            long saving = targets.Sum(result => result.SavedBytes);
+            string message = $"推奨が出た {targets.Count} 件に、推奨の形式（画質優先）を適用します。\n"
+                + $"テクスチャのメモリが約 {saving / BytesPerMiB:0.##} MiB 減ります（推定）。\n\n"
+                + "「画質改善」の素材は含みません（行の「適用」から個別に適用できます）。" + "\n" + ApplyRecordTooltip;
+            if (!EditorUtility.DisplayDialog("推奨をまとめて適用", message, "適用する", "キャンセル"))
+            {
+                return;
+            }
+
+            RunBatch(targets.Count, "適用中", index => (Path.GetFileName(targets[index].AssetPath), () => _applier.Apply(targets[index], false)));
+        }
+
+        private void RestoreAll()
+        {
+            List<string> guids = _applied.Keys.ToList();
+            if (guids.Count == 0)
+            {
+                return;
+            }
+
+            string message = $"適用した {guids.Count} 件を、適用前の設定に戻します。\n"
+                + "適用の後に Import 設定を手で変えた素材は戻さずに残します（行の「元に戻す」から個別に戻せます）。";
+            if (!EditorUtility.DisplayDialog("適用したものをすべて元に戻す", message, "元に戻す", "キャンセル"))
+            {
+                return;
+            }
+
+            RunBatch(guids.Count, "元に戻しています", index => (guids[index], () => _applier.Restore(guids[index], false)));
+        }
+
+        /// <summary>まとめて実行する（中断できる進捗バー付き。中断しても、処理済みの分は記録が残り、個別に戻せる）。</summary>
+        private void RunBatch(int count, string action, Func<int, (string Name, Func<ApplyReport> Run)> getItem)
+        {
+            List<ApplyReport> reports = new List<ApplyReport>();
+            bool isCancelled = false;
+            try
+            {
+                for (int i = 0; i < count; i++)
+                {
+                    (string name, Func<ApplyReport> run) = getItem(i);
+                    if (EditorUtility.DisplayCancelableProgressBar("ASTC Texture Optimizer", $"{action} {i + 1} / {count}: {name}", (float)i / count))
+                    {
+                        isCancelled = true;
+                        break;
+                    }
+
+                    reports.Add(run());
+                }
+            }
+            finally
+            {
+                EditorUtility.ClearProgressBar();
+            }
+
+            FinishOperation(reports, isCancelled ? count - reports.Count : 0);
+        }
+
+        /// <summary>適用・復元の結果を件数と理由でまとめて表示し、適用済みの一覧を読み直す。</summary>
+        private void FinishOperation(List<ApplyReport> reports, int cancelledCount = 0)
+        {
+            RefreshApplied();
+            int applied = reports.Count(report => report.Outcome == ApplyOutcome.Applied);
+            int restored = reports.Count(report => report.Outcome == ApplyOutcome.Restored);
+            List<string> parts = new List<string>();
+            if (applied > 0)
+            {
+                parts.Add($"適用 {applied} 件");
+            }
+
+            if (restored > 0)
+            {
+                parts.Add($"元に戻した {restored} 件");
+            }
+
+            foreach (ApplyOutcome outcome in new[] { ApplyOutcome.Skipped, ApplyOutcome.Conflict, ApplyOutcome.Failed })
+            {
+                int count = reports.Count(report => report.Outcome == outcome);
+                if (count > 0)
+                {
+                    parts.Add($"{DescribeOutcome(outcome)} {count} 件");
+                }
+            }
+
+            if (cancelledCount > 0)
+            {
+                parts.Add($"中断のため未処理 {cancelledCount} 件");
+            }
+
+            IEnumerable<string> details = reports
+                .Where(report => report.Outcome != ApplyOutcome.Applied && report.Outcome != ApplyOutcome.Restored)
+                .Take(5)
+                .Select(report => $"・{Path.GetFileName(report.AssetPath ?? report.Guid)}: {report.Message}");
+            string single = reports.Count == 1 && (applied + restored) == 1 ? $"\n{Path.GetFileName(reports[0].AssetPath)}: {reports[0].Message}" : string.Empty;
+            _message = string.Join(" / ", parts) + single + string.Concat(details.Select(line => "\n" + line));
+            _isJobMessage = false;
+            Repaint();
+        }
+
+        private static string DescribeOutcome(ApplyOutcome outcome)
+        {
+            switch (outcome)
+            {
+                case ApplyOutcome.Skipped:
+                    return "対象外";
+                case ApplyOutcome.Conflict:
+                    return "手で変更済みのため戻さなかった";
+                default:
+                    return "失敗";
+            }
         }
 
         private static string DescribeRow(OptimizationResult result)

@@ -286,6 +286,10 @@ namespace AstcTextureOptimizer.Editor
             TextureCacheSession cache = TextureCacheSession.Open(settings.Cache, result.Guid, result.AssetPath, environment, settings.Parameters);
             result.Counters.IsCacheEnabled = true;
             result.Counters.CacheLoadStatus = cache.LoadStatus;
+
+            // 適用の直前に「解析の後に画像・設定が変わっていないか」を確かめるため、解析時の値を残す。
+            result.SourceFingerprint = cache.Source.sourceFingerprint;
+            result.CurrentSignature = cache.CurrentSignature;
             return cache;
         }
 

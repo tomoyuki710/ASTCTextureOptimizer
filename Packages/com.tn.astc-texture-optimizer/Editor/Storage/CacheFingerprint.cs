@@ -10,12 +10,25 @@ namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
     /// キャッシュの入力指紋（仕様第10.2節の SourceFingerprint）。
-    /// 元画像の内容、正規化した Import 設定（Android の format / quality と isReadable は除外）、
-    /// Unity 版と Android 環境、評価器の版と測定パラメータが同じなら同じ値になる。パスは含めない（移動・改名で維持）。
+    /// 元画像の内容、正規化した Import 設定、Unity 版と Android 環境、評価器の版と測定パラメータが同じなら同じ値になる。
+    /// パスは含めない（移動・改名で維持）。
+    /// Import 設定のうち Android のエントリは丸ごと除き、代わりに「実効の Android 設定」（override があればそのエントリ、
+    /// 無ければ Default の値）を、探索対象の format・compressionQuality と override の有無を除いて加える。
+    /// これにより、推奨の適用（override の新設）と復元（元のエントリに戻す）で入力指紋が変わらず、候補の測定値を使い回せる（仕様第10.4節）。
     /// </summary>
     public static class CacheFingerprint
     {
-        public const int FingerprintVersion = 1;
+        /// <summary>2: Android のエントリを実効の設定で正規化（Phase 4）。</summary>
+        public const int FingerprintVersion = 2;
+
+        private const string AndroidPlatform = "Android";
+        private const string PlatformSettingsSizePath = "m_PlatformSettings.Array.size";
+
+        /// <summary>
+        /// インポート結果として Unity が書く出力（実際に使った形式・品質など）。設定ではなく結果なので入力指紋に含めない
+        /// （含めると、現行の形式・品質を変えただけで入力指紋が変わってしまう）。
+        /// </summary>
+        private const string OutputPathPrefix = "m_Output.";
 
         /// <param name="fileSha256">元ファイルの SHA-256（<see cref="ComputeFileSha256"/> の結果）。解析中の変更検知にも使うため呼び出し側で計算する。</param>
         public static string ComputeSourceFingerprint(string guid, string fileSha256, TextureImporter importer, AndroidEnvironmentReport environment, MetricsParameters parameters)
@@ -48,12 +61,14 @@ namespace AstcTextureOptimizer.Editor
             StringBuilder builder = new StringBuilder();
             foreach (string path in values.Keys.OrderBy(key => key, System.StringComparer.Ordinal))
             {
-                if (!excluded.Contains(path))
+                bool isDerived = path.StartsWith(OutputPathPrefix, System.StringComparison.Ordinal);
+                if (!excluded.Contains(path) && !isDerived && !IsAndroidEntryPath(values, path))
                 {
                     builder.Append(path).Append('=').Append(values[path]).Append('\n');
                 }
             }
 
+            builder.Append("effectiveAndroid=").Append(DescribeEffectiveAndroid(importer)).Append('\n');
             return Sha256(builder.ToString());
         }
 
@@ -63,19 +78,24 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public static string ComputeCurrentSignature(TextureImporter importer)
         {
-            Dictionary<string, string> values = ImporterSettingsComparer.Collect(importer);
-            HashSet<string> targets = GetExcludedPaths(values);
-            targets.Remove("m_IsReadable");
-            StringBuilder builder = new StringBuilder();
-            foreach (string path in targets.OrderBy(key => key, System.StringComparer.Ordinal))
-            {
-                if (values.TryGetValue(path, out string value))
-                {
-                    builder.Append(path).Append('=').Append(value).Append('\n');
-                }
-            }
+            // 実効の値で表す（override が無ければ形式は自動、品質は Default の値）。
+            TextureImporterPlatformSettings android = importer.GetPlatformTextureSettings(AndroidPlatform);
+            TextureImporterPlatformSettings effective = android.overridden ? android : importer.GetDefaultPlatformTextureSettings();
+            string format = android.overridden ? android.format.ToString() : "Automatic";
+            return Sha256($"overridden={android.overridden};format={format};quality={effective.compressionQuality}");
+        }
 
-            return Sha256(builder.ToString());
+        /// <summary>
+        /// 実効の Android 設定（override があればそのエントリ、無ければ Default）のうち、探索対象（format・compressionQuality）と
+        /// override の有無を除いた値。override を「今効いている値」から作って適用すれば、適用の前後で同じになる。
+        /// </summary>
+        public static string DescribeEffectiveAndroid(TextureImporter importer)
+        {
+            TextureImporterPlatformSettings android = importer.GetPlatformTextureSettings(AndroidPlatform);
+            TextureImporterPlatformSettings effective = android.overridden ? android : importer.GetDefaultPlatformTextureSettings();
+            return $"maxSize={effective.maxTextureSize};resize={effective.resizeAlgorithm};compression={effective.textureCompression};"
+                + $"crunched={effective.crunchedCompression};alphaSplit={effective.allowsAlphaSplitting};"
+                + $"etc2Fallback={effective.androidETC2FallbackOverride};ignoreSupport={effective.ignorePlatformSupport}";
         }
 
         public static string DescribeEnvironment(AndroidEnvironmentReport environment)
@@ -92,24 +112,38 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        /// <summary>isReadable と、Android エントリの format / quality（探索対象）を除外する。</summary>
+        /// <summary>
+        /// isReadable（作業コピーでだけ変える）と、platform settings の要素数（Android のエントリを新設すると増える）を除外する。
+        /// </summary>
         private static HashSet<string> GetExcludedPaths(Dictionary<string, string> values)
         {
-            HashSet<string> excluded = new HashSet<string> { "m_IsReadable" };
-            foreach (KeyValuePair<string, string> pair in values)
-            {
-                bool isAndroidEntry = pair.Key.EndsWith(".m_BuildTarget", System.StringComparison.Ordinal) && pair.Value == "Android";
-                if (!isAndroidEntry)
-                {
-                    continue;
-                }
+            return new HashSet<string> { "m_IsReadable", PlatformSettingsSizePath };
+        }
 
-                string prefix = pair.Key.Substring(0, pair.Key.Length - "m_BuildTarget".Length);
-                excluded.Add(prefix + "m_TextureFormat");
-                excluded.Add(prefix + "m_CompressionQuality");
+        /// <summary>Android の platform settings エントリに属するプロパティか（実効の設定で置き換えるため除外する）。</summary>
+        private static bool IsAndroidEntryPath(Dictionary<string, string> values, string path)
+        {
+            foreach (string prefix in GetAndroidEntryPrefixes(values))
+            {
+                if (path.StartsWith(prefix, System.StringComparison.Ordinal))
+                {
+                    return true;
+                }
             }
 
-            return excluded;
+            return false;
+        }
+
+        private static IEnumerable<string> GetAndroidEntryPrefixes(Dictionary<string, string> values)
+        {
+            foreach (KeyValuePair<string, string> pair in values)
+            {
+                bool isAndroidEntry = pair.Key.EndsWith(".m_BuildTarget", System.StringComparison.Ordinal) && pair.Value == AndroidPlatform;
+                if (isAndroidEntry)
+                {
+                    yield return pair.Key.Substring(0, pair.Key.Length - "m_BuildTarget".Length);
+                }
+            }
         }
     }
 }

@@ -72,6 +72,12 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>この結果の判定に使った画質の基準（比較ウィンドウで追加の形式を評価するときに同じ基準を使う）。</summary>
         public QualityProfile Profile;
 
+        /// <summary>解析時の入力指紋（キャッシュ有効時のみ）。適用の直前に計算し直して、解析の後に変わっていないかを確かめる。</summary>
+        public string SourceFingerprint;
+
+        /// <summary>解析時の現行の形式・品質の署名（キャッシュ有効時のみ）。適用の直前の確認に使う。</summary>
+        public string CurrentSignature;
+
         public int Width;
         public int Height;
         public int MipCount;
