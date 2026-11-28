@@ -1,7 +1,7 @@
 {
   "name": "com.tn.astc-texture-optimizer",
   "displayName": "ASTC Texture Optimizer",
-  "version": "0.1.0",
+  "version": "1.0.0",
   "unity": "6000.0",
   "description": "Editor-only tool that evaluates actual Android ASTC import results per texture and recommends the smallest ASTC block size / compressor quality that satisfies quality thresholds. Targets textures under Assets/ only.",
   "keywords": [
