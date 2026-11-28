@@ -110,6 +110,26 @@ namespace AstcOptimizerDev.Tests
             Assert.AreEqual(0, remaining, "表示用テクスチャが残らない");
         }
 
+        [Test]
+        public void RgbDisplay_UsesBackground_OnlyForColorWithAlpha()
+        {
+            // 透明（A=0）で RGB が (200, 100, 50) の画素だけの画像。
+            DecodedMip mip = TestImages.Create(4, 4, (x, y) => (200, 100, 50, 0));
+            Assert.IsTrue(PreviewTextureBuilder.UsesBackground(TextureUsage.ColorWithAlpha));
+            Assert.IsFalse(PreviewTextureBuilder.UsesBackground(TextureUsage.Color));
+            Assert.IsFalse(PreviewTextureBuilder.UsesBackground(TextureUsage.NormalMap));
+            Assert.IsFalse(PreviewTextureBuilder.UsesBackground(TextureUsage.LinearData));
+
+            Texture2D withAlpha = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.ColorWithAlpha);
+            Texture2D data = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.LinearData);
+
+            Assert.AreEqual(new Color32(0, 0, 0, 255), withAlpha.GetPixels32()[0], "アルファ付きの色は、透明な部分に背景（黒）が見える");
+            Assert.AreEqual(new Color32(200, 100, 50, 255), data.GetPixels32()[0], "データ用テクスチャは、アルファを使わずに RGB をそのまま表示する");
+
+            Object.DestroyImmediate(withAlpha);
+            Object.DestroyImmediate(data);
+        }
+
         private static string FileSha256(string path)
         {
             using (SHA256 sha = SHA256.Create())

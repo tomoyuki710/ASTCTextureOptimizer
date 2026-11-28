@@ -25,7 +25,17 @@ namespace AstcTextureOptimizer.Editor
         private const double ChannelHeatMaxError = 0.1;
 
         /// <summary>
-        /// RGB はアルファを背景に合成して不透明にする（線形空間でブレンド）。単一チャンネルは格納値をそのまま灰色で表示する。
+        /// 背景（Checker など）を使う用途か。アルファを透明さとして扱うのは、アルファ付きの色だけ。
+        /// 色（アルファ無し）はアルファがすべて不透明なので背景は見えない。法線マップ・データ用テクスチャのアルファはデータなので、背景と重ねない。
+        /// </summary>
+        public static bool UsesBackground(TextureUsage usage)
+        {
+            return usage == TextureUsage.ColorWithAlpha;
+        }
+
+        /// <summary>
+        /// RGB は、背景を使う用途（<see cref="UsesBackground"/>）ならアルファを背景に合成して不透明にする（線形空間でブレンド）。
+        /// それ以外の用途は、アルファを使わずに RGB をそのまま表示する。単一チャンネルは格納値をそのまま灰色で表示する。
         /// RGB の表示テクスチャは元の色空間（sRGB/Linear）に合わせる。
         /// 法線（<see cref="PreviewChannel.Normal"/>）は、法線マップのときだけ復号した法線を n×0.5+0.5 の色で表示する（左右とも同じ復号）。
         /// </summary>
@@ -45,6 +55,7 @@ namespace AstcTextureOptimizer.Editor
             byte[] source = mip.Rgba32;
             byte[] pixels = new byte[source.Length];
             bool isRgb = channel == PreviewChannel.Rgb;
+            bool isComposite = isRgb && UsesBackground(usage);
             int width = mip.Width;
 
             Parallel.For(0, mip.Height, row =>
@@ -52,10 +63,17 @@ namespace AstcTextureOptimizer.Editor
                 for (int column = 0; column < width; column++)
                 {
                     int offset = ((row * width) + column) * 4;
-                    if (isRgb)
+                    if (isComposite)
                     {
                         byte backgroundValue = GetBackground(background, column, row);
                         CompositeOnBackground(source, pixels, offset, backgroundValue, isSrgb);
+                    }
+                    else if (isRgb)
+                    {
+                        pixels[offset] = source[offset];
+                        pixels[offset + 1] = source[offset + 1];
+                        pixels[offset + 2] = source[offset + 2];
+                        pixels[offset + 3] = 255;
                     }
                     else
                     {

@@ -173,7 +173,7 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(70f));
-            _state.Background = (PreviewBackground)EditorGUILayout.EnumPopup(_state.Background, EditorStyles.toolbarPopup, GUILayout.Width(70f));
+            DrawBackgroundPopup();
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));
             if (GUILayout.Button("切替 (Space)", EditorStyles.toolbarButton))
             {
@@ -190,6 +190,24 @@ namespace AstcTextureOptimizer.Editor
 
             GUILayout.FlexibleSpace();
             EditorGUILayout.EndHorizontal();
+        }
+
+        /// <summary>
+        /// アルファの背景の選択欄。背景を使うのはアルファ付きの色だけなので、それ以外は選べなくする
+        /// （欄は消さずに残し、ツールバーの並びを変えない）。
+        /// </summary>
+        private void DrawBackgroundPopup()
+        {
+            bool usesBackground = _result != null && PreviewTextureBuilder.UsesBackground(_result.Usage);
+            string tooltip = usesBackground
+                ? "透明な部分の後ろに表示する背景"
+                : "この素材のアルファは透明さを表さないので、背景は使いません（アルファ付きの色のときだけ選べます）";
+            using (new EditorGUI.DisabledScope(!usesBackground))
+            {
+                Rect rect = GUILayoutUtility.GetRect(new GUIContent(_state.Background.ToString()), EditorStyles.toolbarPopup, GUILayout.Width(70f));
+                _state.Background = (PreviewBackground)EditorGUI.EnumPopup(rect, GUIContent.none, _state.Background, EditorStyles.toolbarPopup);
+                GUI.Label(rect, new GUIContent(string.Empty, tooltip));
+            }
         }
 
         /// <summary>エラーの表示。未評価の形式で「最も劣化した場所へ」が使えなかったときは、右に「評価する」ボタンを出す。</summary>

@@ -813,7 +813,9 @@ namespace AstcTextureOptimizer.Editor
             SearchSettings search = new SearchSettings { Mode = SearchMode.Best };
             bool isStarted = AnalysisJobRunner.TryStart(targets.Guids, search, QualityProfile.Create(_profile));
             _message = isStarted
-                ? $"{targets.Guids.Count} 件の解析を始めました（設定は変更しません。解析中も Editor を操作できます）。"
+                ? $"{targets.Guids.Count} 件の解析を始めました（設定は変更しません）。"
+                    + "解析中は Unity のインポートが続くため、Editor はほとんど操作できません。"
+                    + "途中で止めるときは Cancel を押してください（評価済みの結果は残り、Resume で続きから再開できます）。"
                 : "解析を始められません（実行中のジョブがある、または Play Mode 中）。";
             _isJobMessage = isStarted;
         }
