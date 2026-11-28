@@ -251,9 +251,13 @@ https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.as
 | 法線マップ | Texture Type が Normal map | 法線の向きの違い（角度）。Android の Normal Map Encoding（DXT5nm など）に合わせて復号します |
 | データ（Linear） | Texture Type が Default、sRGB オフ（マスクなど） | R・G・B・A それぞれの値の誤差。0 か 1 に近い値だけのチャンネル（Metallic など）は、0.5 を境にした区分の違いも見ます |
 
-次の素材は対象外です。一覧には「対象外」と理由が出ます。
+次の素材は、解析の対象に集めません。直接選んだときは「除外」になり、理由が出ます。フォルダを選んだときは、件数にも「除外」にも入りません。
 
 - `Assets/` の外（`Packages/`、`Library/` など）、ツールの一時フォルダ、シンボリックリンク経由の素材
+- Import 設定（TextureImporter）を持たない素材。スクリプトで作った Texture2D の `.asset`、フォント、TextMesh Pro のフォント、地形など、中に Texture2D を持つだけの素材です。形式を作ったスクリプトや素材の側で決まるので、このツールでは変えられません。
+
+次の素材は、解析はしますが、一覧に「対象外」と理由が出ます。
+
 - HDR 画像（EXR・HDR）
 - Texture2D 以外の形状（Cube、配列など）
 - Sprite、Lightmap など、Default と Normal map 以外の Texture Type

@@ -467,9 +467,13 @@ img { max-width: 100%; border: 1px solid #d1d9e0; border-radius: 6px; }
 </tr>
 </tbody>
 </table>
-<p>次の素材は対象外です。一覧には「対象外」と理由が出ます。</p>
+<p>次の素材は、解析の対象に集めません。直接選んだときは「除外」になり、理由が出ます。フォルダを選んだときは、件数にも「除外」にも入りません。</p>
 <ul>
 <li><code>Assets/</code> の外（<code>Packages/</code>、<code>Library/</code> など）、ツールの一時フォルダ、シンボリックリンク経由の素材</li>
+<li>Import 設定（TextureImporter）を持たない素材。スクリプトで作った Texture2D の <code>.asset</code>、フォント、TextMesh Pro のフォント、地形など、中に Texture2D を持つだけの素材です。形式を作ったスクリプトや素材の側で決まるので、このツールでは変えられません。</li>
+</ul>
+<p>次の素材は、解析はしますが、一覧に「対象外」と理由が出ます。</p>
+<ul>
 <li>HDR 画像（EXR・HDR）</li>
 <li>Texture2D 以外の形状（Cube、配列など）</li>
 <li>Sprite、Lightmap など、Default と Normal map 以外の Texture Type</li>

@@ -294,6 +294,9 @@ namespace AstcTextureOptimizer.Editor
             }
 
             HashSet<string> seen = new HashSet<string>();
+
+            // "t:Texture2D" は、Texture2D を中に持つ素材（フォント、TextMesh Pro のフォント、地形、スクリプトで作った .asset）も返す。
+            // Import 設定（TextureImporter）が無い素材は形式を変えられないので、対象にしない。
             string[] guids = AssetDatabase.FindAssets("t:Texture2D", validFolders.ToArray());
             foreach (string guid in guids)
             {
@@ -302,13 +305,23 @@ namespace AstcTextureOptimizer.Editor
                     continue;
                 }
 
-                if (ResolveGuid(guid).IsInScope)
+                ScopeCheckResult scope = ResolveGuid(guid);
+                if (scope.IsInScope && HasTextureImporter(scope.Path))
                 {
                     result.Add(guid);
                 }
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Import 設定（TextureImporter）を持つ画像ファイルか。素材を読み込まずに、Importer の型だけで調べる。
+        /// スクリプトで作った Texture2D の .asset、フォント、DDS（IHVImageFormatImporter）などは false。
+        /// </summary>
+        public static bool HasTextureImporter(string assetPath)
+        {
+            return AssetDatabase.GetImporterType(assetPath) == typeof(TextureImporter);
         }
 
         /// <summary>

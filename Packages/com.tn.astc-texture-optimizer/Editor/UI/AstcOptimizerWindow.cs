@@ -39,6 +39,9 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         private CollectedTargets _selectionTargets = new CollectedTargets();
 
+        /// <summary>_selectionTargets を集めたときの Selection.assetGUIDs（変わったかを比べるため）。</summary>
+        private string[] _selectedGuids;
+
         /// <summary>解析中にプロジェクトが変わり、選択の対象を集め直す必要があるか（ジョブが終わったら集め直す）。</summary>
         private bool _isSelectionDirty;
         private string _message;
@@ -130,6 +133,15 @@ namespace AstcTextureOptimizer.Editor
             Repaint();
         }
 
+        /// <summary>
+        /// 2 列表示の Project ウィンドウで左の列のフォルダをクリックすると、Selection.assetGUIDs は変わるが Selection.objects は変わらず、
+        /// OnSelectionChange が呼ばれない。そのため、定期的な更新（1 秒に約 10 回）で assetGUIDs を前回と比べ、変わっていたら集め直す。
+        /// </summary>
+        private void OnInspectorUpdate()
+        {
+            RefreshSelectionTargetsIfSelectionChanged();
+        }
+
         private void OnProjectChange()
         {
             // 解析中は一時素材のインポートのたびに呼ばれるので、集め直しはジョブが終わるまで待つ（解析中はボタンを押せない）。
@@ -145,8 +157,21 @@ namespace AstcTextureOptimizer.Editor
 
         private void RefreshSelectionTargets()
         {
-            _selectionTargets = TextureSelectionCollector.FromSelection(Selection.assetGUIDs);
+            _selectedGuids = Selection.assetGUIDs;
+            _selectionTargets = TextureSelectionCollector.FromSelection(_selectedGuids);
             _isSelectionDirty = false;
+        }
+
+        private void RefreshSelectionTargetsIfSelectionChanged()
+        {
+            string[] guids = Selection.assetGUIDs;
+            if (_selectedGuids != null && guids.SequenceEqual(_selectedGuids))
+            {
+                return;
+            }
+
+            RefreshSelectionTargets();
+            Repaint();
         }
 
         private void RefreshSelectionTargetsIfDirty()

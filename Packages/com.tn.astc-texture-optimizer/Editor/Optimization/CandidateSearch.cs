@@ -159,7 +159,7 @@ namespace AstcTextureOptimizer.Editor
 
                 if (bytes >= result.CurrentBytes)
                 {
-                    AddNotEvaluated(result, group, bytes, "現行以上の容量（v1 の推奨対象外）");
+                    AddNotEvaluated(result, group, bytes, "現行以上の容量のため評価しない（容量を減らせる形式だけを探す）");
                     continue;
                 }
 

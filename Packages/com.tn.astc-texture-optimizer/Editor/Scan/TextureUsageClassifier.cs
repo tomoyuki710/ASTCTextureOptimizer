@@ -43,12 +43,12 @@ namespace AstcTextureOptimizer.Editor
         {
             if (HdrExtensions.Contains(Path.GetExtension(snapshot.AssetPath)))
             {
-                return NotApplicable("HDR 画像（EXR/HDR）は v1 の対象外");
+                return NotApplicable("HDR 画像（EXR/HDR）は、このツールでは扱わない");
             }
 
             if (snapshot.TextureShape != TextureImporterShape.Texture2D)
             {
-                return NotApplicable($"テクスチャ形状 {snapshot.TextureShape} は v1 の対象外");
+                return NotApplicable($"Texture Shape が {snapshot.TextureShape} のテクスチャは、このツールでは扱わない（2D だけを扱う）");
             }
 
             switch (snapshot.TextureType)
@@ -60,9 +60,9 @@ namespace AstcTextureOptimizer.Editor
                         ? new UsageClassification(TextureUsage.NormalMap, null)
                         : NotApplicable("法線マップは、評価の確認が済んでいないため対象外");
                 case TextureImporterType.Sprite:
-                    return NotApplicable("Sprite は v1 の対象外");
+                    return NotApplicable("Texture Type が Sprite のテクスチャは、このツールでは扱わない");
                 default:
-                    return NotApplicable($"Texture Type {snapshot.TextureType} は v1 の対象外");
+                    return NotApplicable($"Texture Type が {snapshot.TextureType} のテクスチャは、このツールでは扱わない");
             }
 
             if (!snapshot.IsSrgb)

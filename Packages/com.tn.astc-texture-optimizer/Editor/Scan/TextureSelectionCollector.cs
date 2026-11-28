@@ -48,6 +48,12 @@ namespace AstcTextureOptimizer.Editor
                     continue;
                 }
 
+                if (!TextureTargetScope.HasTextureImporter(scope.Path))
+                {
+                    result.Excluded.Add($"{path}: Import 設定を持つ画像ファイルではない（スクリプトで作った Texture2D など）");
+                    continue;
+                }
+
                 if (seen.Add(guid))
                 {
                     result.Guids.Add(guid);
