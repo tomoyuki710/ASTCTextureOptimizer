@@ -162,7 +162,7 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.LabelField(counts, EditorStyles.miniLabel);
 
             string path = job.CurrentAssetPath ?? "-";
-            string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? job.CurrentUsage.Value.ToString() : "判定前";
+            string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? ComparisonLabels.GetUsageName(job.CurrentUsage.Value) : "判定前";
             EditorGUILayout.LabelField(new GUIContent($"現在: {path}（{usage}）", path), EditorStyles.miniLabel);
             EditorGUILayout.LabelField($"処理: {job.CurrentStage ?? "-"}{DescribeCandidate(job)}", EditorStyles.miniLabel);
 
@@ -641,7 +641,7 @@ namespace AstcTextureOptimizer.Editor
             string recommended = result.Recommended.HasValue ? result.Recommended.Value.Format.Name
                 : result.ReferenceRecommendation.HasValue ? $"（参考 {result.ReferenceRecommendation.Value.Format.Name}）" : "-";
             string warnings = result.Warnings.Count > 0 ? $"（注意 {result.Warnings.Count} 件: マウスを乗せると表示）" : string.Empty;
-            return $"{name} | {result.Usage} | 現行 {current} | 推奨 {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}";
+            return $"{name} | {ComparisonLabels.GetUsageName(result.Usage)} | 現行 {current} | 推奨 {recommended} | {DescribeSizeChange(result)} | {result.Reason}{warnings}";
         }
 
         /// <summary>容量の変化: 推奨は削減、画質改善は増加（同じ容量なら ±0%）。</summary>

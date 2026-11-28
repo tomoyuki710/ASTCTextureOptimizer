@@ -43,3 +43,22 @@ Poly Haven のテクスチャには Opacity（不透明度）マップを持つ�
 
 - 16bit → 8bit は `round(v * 255 / 65535)` で四捨五入（上位バイト切り捨てではない）。
 - 変換・合成は Python（Pillow + pypng + numpy）で実施。リサイズ・色空間変換・ガンマ補正は行っていない。
+
+## 法線マップとデータ用テクスチャ（Poly Haven / nor_gl・arm 1k PNG）
+
+Phase 5（法線マップとデータ用テクスチャの評価）の確認用。上の不透明の色テクスチャと同じ素材の、法線（OpenGL 形式、Y+）と ARM（R = Ambient Occlusion、G = Roughness、B = Metallic）。
+
+- 取得日: 2026-11-28
+- ライセンス: CC0（上と同じ。https://polyhaven.com/license）
+- Import 設定: RealNormal_* は Texture Type = Normal map、RealARM_* は Texture Type = Default・sRGB オフ（その他は既定値）
+
+| ファイル名 | 素材名 / ID | 作者 | 素材ページ URL | ダウンロード URL | 加工内容 |
+|---|---|---|---|---|---|
+| RealNormal_Rock_1k.png | Rock Face 04 / `rock_face_04` | Dimitrios Savva | https://polyhaven.com/a/rock_face_04 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rock_face_04/rock_face_04_nor_gl_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |
+| RealARM_Rock_1k.png | Rock Face 04 / `rock_face_04` | Dimitrios Savva | https://polyhaven.com/a/rock_face_04 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rock_face_04/rock_face_04_arm_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |
+| RealNormal_WoodPlanks_1k.png | Brown Planks 07 / `brown_planks_07` | Rob Tuytel | https://polyhaven.com/a/brown_planks_07 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_07/brown_planks_07_nor_gl_1k.png | 8bit RGBA → 8bit RGB（元のアルファは全画素 255 のため除去） |
+| RealARM_WoodPlanks_1k.png | Brown Planks 07 / `brown_planks_07` | Rob Tuytel | https://polyhaven.com/a/brown_planks_07 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brown_planks_07/brown_planks_07_arm_1k.png | 8bit RGBA → 8bit RGB（元のアルファは全画素 255 のため除去） |
+| RealNormal_BrickWall_1k.png | Brick Wall 02 / `brick_wall_02` | Dimitrios Savva | https://polyhaven.com/a/brick_wall_02 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brick_wall_02/brick_wall_02_nor_gl_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |
+| RealARM_BrickWall_1k.png | Brick Wall 02 / `brick_wall_02` | Dimitrios Savva | https://polyhaven.com/a/brick_wall_02 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/brick_wall_02/brick_wall_02_arm_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |
+| RealNormal_RustyMetal_1k.png | Rusty Metal 02 / `rusty_metal_02` | Rob Tuytel | https://polyhaven.com/a/rusty_metal_02 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rusty_metal_02/rusty_metal_02_nor_gl_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |
+| RealARM_RustyMetal_1k.png | Rusty Metal 02 / `rusty_metal_02` | Rob Tuytel | https://polyhaven.com/a/rusty_metal_02 | https://dl.polyhaven.org/file/ph-assets/Textures/png/1k/rusty_metal_02/rusty_metal_02_arm_1k.png | 8bit RGB のまま再保存（画素値の変更なし） |

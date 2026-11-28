@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using UnityEditor;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -8,16 +9,32 @@ namespace AstcTextureOptimizer.Editor
     /// </summary>
     public sealed class PreparedReference
     {
-        public PreparedReference(TextureUsage usage, IReadOnlyList<DecodedMip> mips, MetricsParameters parameters)
+        /// <param name="normalEncoding">Android の Normal Map Encoding（NormalMap 用途の復号に使う。それ以外の用途では無視）。</param>
+        public PreparedReference(TextureUsage usage, IReadOnlyList<DecodedMip> mips, MetricsParameters parameters, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm)
         {
             Usage = usage;
             Mips = mips;
             Parameters = parameters;
+            NormalEncoding = normalEncoding;
             Opaque = new List<PreparedColorImage>();
             Composites = new List<PreparedColorImage[]>();
+            Normals = new List<DecodedNormals>();
 
             foreach (DecodedMip mip in mips)
             {
+                if (usage == TextureUsage.LinearData)
+                {
+                    // 格納値をそのまま比べるので前処理は不要。
+                    continue;
+                }
+
+                if (usage == TextureUsage.NormalMap)
+                {
+                    NormalLayoutProblem = NormalLayoutProblem ?? NormalDecoding.CheckReferenceLayout(mip, normalEncoding);
+                    Normals.Add(NormalDecoding.Decode(mip, normalEncoding));
+                    continue;
+                }
+
                 if (usage == TextureUsage.ColorWithAlpha)
                 {
                     PreparedColorImage[] composites = new PreparedColorImage[parameters.CompositeBackgrounds.Length];
@@ -44,6 +61,14 @@ namespace AstcTextureOptimizer.Editor
         public List<PreparedColorImage> Opaque { get; }
 
         public List<PreparedColorImage[]> Composites { get; }
+
+        public NormalMapEncoding NormalEncoding { get; }
+
+        /// <summary>NormalMap 用途の参照を復号した法線（mip 順）。</summary>
+        public List<DecodedNormals> Normals { get; }
+
+        /// <summary>法線マップの参照の並びが想定と違うときの理由（問題が無ければ null）。あれば評価しない。</summary>
+        public string NormalLayoutProblem { get; }
     }
 
     /// <summary>
@@ -69,6 +94,11 @@ namespace AstcTextureOptimizer.Editor
                 return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, $"mip 数が参照と異なる（{candidateMips.Count} != {reference.Mips.Count}）");
             }
 
+            if (reference.NormalLayoutProblem != null)
+            {
+                return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, reference.NormalLayoutProblem);
+            }
+
             CandidateMetrics metrics = new CandidateMetrics
             {
                 Candidate = candidate,
@@ -86,7 +116,16 @@ namespace AstcTextureOptimizer.Editor
                     return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, $"mip {mip} の寸法が参照と異なる");
                 }
 
-                if (reference.Usage == TextureUsage.ColorWithAlpha)
+                if (reference.Usage == TextureUsage.NormalMap)
+                {
+                    DecodedNormals candidateNormals = NormalDecoding.Decode(candidateMip, reference.NormalEncoding);
+                    metrics.NormalMips.Add(NormalMetrics.Evaluate(reference.Normals[mip], candidateNormals, mip, reference.Parameters));
+                }
+                else if (reference.Usage == TextureUsage.LinearData)
+                {
+                    metrics.ChannelMips.Add(ChannelMetrics.Evaluate(referenceMip, candidateMip, mip, reference.Parameters));
+                }
+                else if (reference.Usage == TextureUsage.ColorWithAlpha)
                 {
                     metrics.AlphaMips.Add(AlphaMetrics.Evaluate(referenceMip, candidateMip, reference.Composites[mip], mip, cutoffs, reference.Parameters));
                 }

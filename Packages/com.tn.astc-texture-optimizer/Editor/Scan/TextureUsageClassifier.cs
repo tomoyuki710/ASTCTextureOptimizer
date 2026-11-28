@@ -22,11 +22,20 @@ namespace AstcTextureOptimizer.Editor
     }
 
     /// <summary>
-    /// テクスチャの用途の推定（仕様第2章）。現段階は TextureImporter の設定と、参照インポート結果のアルファで判定する。
-    /// マテリアルの参照プロパティによる推定と alpha cutoff の取得は Phase 3 で追加する。
+    /// テクスチャの用途の推定（仕様第2章）。TextureImporter の設定と、参照インポート結果のアルファで判定する。
+    /// マテリアルの参照プロパティによる推定と alpha cutoff の取得は行わない（2026-11-28 のユーザー判断）。
     /// </summary>
     public static class TextureUsageClassifier
     {
+        /// <summary>
+        /// 法線マップを評価するか（仕様第13章 Phase 5: 評価器を確かめて合格した用途だけ解禁する）。
+        /// 目で見て確かめた結果、判定が当てにならなければ false に戻す（そのときは対象外として理由を出す）。
+        /// </summary>
+        public static readonly bool IsNormalMapEnabled = true;
+
+        /// <summary>データ用テクスチャ（sRGB オフ）を評価するか。考え方は <see cref="IsNormalMapEnabled"/> と同じ。</summary>
+        public static readonly bool IsLinearDataEnabled = true;
+
         private static readonly HashSet<string> HdrExtensions = new HashSet<string>(StringComparer.OrdinalIgnoreCase) { ".exr", ".hdr" };
 
         /// <summary>インポート前に Importer 設定だけで判定できる対象外を除外する。</summary>
@@ -47,7 +56,9 @@ namespace AstcTextureOptimizer.Editor
                 case TextureImporterType.Default:
                     break;
                 case TextureImporterType.NormalMap:
-                    return NotApplicable("Normal Map は法線のデコード規約の確定後に対応（Phase 5）");
+                    return IsNormalMapEnabled
+                        ? new UsageClassification(TextureUsage.NormalMap, null)
+                        : NotApplicable("法線マップは、評価の確認が済んでいないため対象外");
                 case TextureImporterType.Sprite:
                     return NotApplicable("Sprite は v1 の対象外");
                 default:
@@ -56,10 +67,21 @@ namespace AstcTextureOptimizer.Editor
 
             if (!snapshot.IsSrgb)
             {
-                return NotApplicable("Linear データ（マスク等、sRGB オフ）は線形データ評価器の検証後に対応（Phase 5）");
+                return IsLinearDataEnabled
+                    ? new UsageClassification(TextureUsage.LinearData, null)
+                    : NotApplicable("データ用テクスチャ（sRGB オフ）は、評価の確認が済んでいないため対象外");
             }
 
             return new UsageClassification(TextureUsage.Color, null);
+        }
+
+        /// <summary>
+        /// 参照（非圧縮インポート結果）を見て用途を確定する。設定による用途が Color のときだけアルファの有無で分ける
+        /// （法線マップは X が A に入り、データ用テクスチャの A はデータなので、アルファ付きの色としては扱わない）。
+        /// </summary>
+        public static TextureUsage ClassifyReference(TextureUsage settingsUsage, IReadOnlyList<DecodedMip> referenceMips)
+        {
+            return settingsUsage == TextureUsage.Color ? ClassifyAlpha(referenceMips) : settingsUsage;
         }
 
         /// <summary>

@@ -41,7 +41,33 @@ namespace AstcTextureOptimizer.Editor
             builder.Append("environment=").Append(DescribeEnvironment(environment)).Append('\n');
             builder.Append("evaluator=").Append(MetricsParameters.EvaluatorVersion).Append('\n');
             builder.Append("parameters=").Append(JsonUtility.ToJson(parameters)).Append('\n');
+
+            // 法線マップとデータ用テクスチャ（Phase 5）の評価器の版。色テクスチャの入力指紋は変えないよう、該当する素材にだけ加える。
+            string usageEvaluator = DescribeUsageEvaluator(importer);
+            if (usageEvaluator != null)
+            {
+                builder.Append("usageEvaluator=").Append(usageEvaluator).Append('\n');
+            }
+
             return Sha256(builder.ToString());
+        }
+
+        /// <summary>法線マップの評価器の版（復号・指標を変えたら上げる。上げるとその用途の素材だけ測り直す）。</summary>
+        public const int NormalEvaluatorVersion = 1;
+
+        /// <summary>データ用テクスチャの評価器の版（考え方は <see cref="NormalEvaluatorVersion"/> と同じ）。</summary>
+        public const int LinearDataEvaluatorVersion = 1;
+
+        /// <summary>Import 設定から決まる用途の評価器の版。色テクスチャ（既存の評価器だけを使う）なら null。</summary>
+        public static string DescribeUsageEvaluator(TextureImporter importer)
+        {
+            if (importer.textureType == TextureImporterType.NormalMap)
+            {
+                return "normal:" + NormalEvaluatorVersion;
+            }
+
+            bool isLinearData = importer.textureType == TextureImporterType.Default && !importer.sRGBTexture;
+            return isLinearData ? "linear:" + LinearDataEvaluatorVersion : null;
         }
 
         public static string ComputeFileSha256(string assetPath)

@@ -1,5 +1,6 @@
 using System;
 using System.Threading.Tasks;
+using UnityEditor;
 using UnityEngine;
 
 namespace AstcTextureOptimizer.Editor
@@ -14,12 +15,33 @@ namespace AstcTextureOptimizer.Editor
         private const byte CheckerLight = 204;
         private const byte CheckerDark = 153;
 
+        /// <summary>差分の色の段階（<see cref="HeatColor"/> の入力）の最大値。これ以上は赤。</summary>
+        private const double HeatScaleMax = 5.0;
+
+        /// <summary>法線の差分で赤になる角度（度）。</summary>
+        private const double NormalHeatMaxAngle = 10.0;
+
+        /// <summary>データ用テクスチャの差分で赤になる誤差（0..1）。</summary>
+        private const double ChannelHeatMaxError = 0.1;
+
         /// <summary>
         /// RGB はアルファを背景に合成して不透明にする（線形空間でブレンド）。単一チャンネルは格納値をそのまま灰色で表示する。
         /// RGB の表示テクスチャは元の色空間（sRGB/Linear）に合わせる。
+        /// 法線（<see cref="PreviewChannel.Normal"/>）は、法線マップのときだけ復号した法線を n×0.5+0.5 の色で表示する（左右とも同じ復号）。
         /// </summary>
-        public static Texture2D BuildDisplay(DecodedMip mip, bool isSrgb, PreviewChannel channel, PreviewBackground background, PreviewFilter filter)
+        public static Texture2D BuildDisplay(DecodedMip mip, bool isSrgb, PreviewChannel channel, PreviewBackground background, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm)
         {
+            if (channel == PreviewChannel.Normal && usage == TextureUsage.NormalMap)
+            {
+                byte[] normalPixels = NormalDecoding.ToDisplayRgba(NormalDecoding.Decode(mip, normalEncoding));
+                return CreateTexture(mip.Width, mip.Height, normalPixels, true, filter);
+            }
+
+            if (channel == PreviewChannel.Normal)
+            {
+                channel = PreviewChannel.Rgb;
+            }
+
             byte[] source = mip.Rgba32;
             byte[] pixels = new byte[source.Length];
             bool isRgb = channel == PreviewChannel.Rgb;
@@ -51,14 +73,28 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// 左右の差分ヒートマップ（ΔE2000。アルファ付きは中間灰に合成して比較）。
-        /// 0 = 黒、1 = 青、2 = 緑、3 = 黄、5 以上 = 赤。
+        /// 左右の差分ヒートマップ。用途ごとに判定と同じ量で色分けする（黒 = 同じ → 青 → 緑 → 黄 → 赤 = 大きく違う）。
+        /// 色: ΔE2000（アルファ付きは中間灰に合成して比較。5 以上で赤）。法線マップ: 法線の角度差（10 度以上で赤）。
+        /// データ用テクスチャ: R・G・B・A の格納値の誤差の最大（0.1 以上で赤）。
         /// </summary>
-        public static Texture2D BuildHeatmap(DecodedMip a, DecodedMip b, PreviewFilter filter)
+        public static Texture2D BuildHeatmap(DecodedMip a, DecodedMip b, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm)
         {
             if (a.Width != b.Width || a.Height != b.Height)
             {
                 throw new ArgumentException("寸法が異なる画像の差分は作れない。");
+            }
+
+            if (usage == TextureUsage.NormalMap)
+            {
+                float[] angles = NormalMetrics.ComputeAngles(NormalDecoding.Decode(a, normalEncoding), NormalDecoding.Decode(b, normalEncoding), out _);
+                return BuildScaledHeatmap(a.Width, a.Height, index => angles[index] / NormalHeatMaxAngle, filter);
+            }
+
+            if (usage == TextureUsage.LinearData)
+            {
+                byte[] rgbaA = a.Rgba32;
+                byte[] rgbaB = b.Rgba32;
+                return BuildScaledHeatmap(a.Width, a.Height, index => MaxChannelError(rgbaA, rgbaB, index * 4) / ChannelHeatMaxError, filter);
             }
 
             PreparedColorImage preparedA = PreparedColorImage.FromComposite(a, 128);
@@ -84,6 +120,38 @@ namespace AstcTextureOptimizer.Editor
             });
 
             return CreateTexture(a.Width, a.Height, pixels, false, filter);
+        }
+
+        /// <param name="normalized">画素の差を 0..1（1 で赤）にする関数。</param>
+        private static Texture2D BuildScaledHeatmap(int width, int height, Func<int, double> normalized, PreviewFilter filter)
+        {
+            byte[] pixels = new byte[width * height * 4];
+            Parallel.For(0, height, row =>
+            {
+                for (int column = 0; column < width; column++)
+                {
+                    int index = (row * width) + column;
+                    Color32 color = HeatColor(normalized(index) * HeatScaleMax);
+                    int offset = index * 4;
+                    pixels[offset] = color.r;
+                    pixels[offset + 1] = color.g;
+                    pixels[offset + 2] = color.b;
+                    pixels[offset + 3] = 255;
+                }
+            });
+
+            return CreateTexture(width, height, pixels, false, filter);
+        }
+
+        private static double MaxChannelError(byte[] a, byte[] b, int offset)
+        {
+            int max = 0;
+            for (int c = 0; c < 4; c++)
+            {
+                max = Math.Max(max, Math.Abs(a[offset + c] - b[offset + c]));
+            }
+
+            return max / 255.0;
         }
 
         public static Color32 HeatColor(double deltaE)

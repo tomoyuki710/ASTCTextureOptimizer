@@ -49,29 +49,59 @@ namespace AstcOptimizerDev.Tests
             Assert.LessOrEqual(panes[count - 1].xMax, content.xMax + 1f, "表示領域からはみ出さない");
         }
 
-        [TestCase(0.5f, 4f, TestName = "低い倍率からは 400% に拡大")]
-        [TestCase(1f, 4f, TestName = "100% からも 400% に拡大")]
-        [TestCase(8f, 4f, TestName = "高い倍率では、枠が収まる倍率まで下げる")]
-        [TestCase(16f, 4f, TestName = "さらに高い倍率でも、枠が収まる倍率まで下げる")]
-        public void GetZoomToShowRegion_KeepsRegionInsidePane(float current, float expected)
+        [TestCase(327f, 556f, 4f, TestName = "3 枚並べの狭いペインでは 4 倍")]
+        [TestCase(634f, 824f, 7f, TestName = "3 枚並べのペインでは 7 倍")]
+        [TestCase(950f, 824f, 10f, TestName = "2 枚並べのペインでは 10 倍")]
+        public void GetZoomToFillRegion_LargestIntegerZoomThatFits(float paneWidth, float paneHeight, float expected)
         {
-            // 3 枚並べのペイン（幅 327、高さ 556）に 64 ピクセル四方の範囲を示す。余白 1.25 倍で収まる最大は 4.08 倍 → 4 倍。
-            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(current, 4f, new Vector2(64f, 64f), 327f, 556f);
+            // 64 ピクセル四方の範囲に余白 1.25 倍（80 ピクセル）を付けて、ペインに収まる最大の整数倍。
+            float zoom = TextureComparisonViewportState.GetZoomToFillRegion(new Vector2(64f, 64f), paneWidth, paneHeight);
             Assert.AreEqual(expected, zoom);
-            Assert.LessOrEqual(64f * zoom, 327f, "枠の幅がペインに収まる");
+            Assert.LessOrEqual(64f * 1.25f * zoom, Mathf.Min(paneWidth, paneHeight), "余白付きの枠がペインに収まる");
+            Assert.Greater(64f * 1.25f * (zoom + 1f), Mathf.Min(paneWidth, paneHeight), "1 段上の整数倍では収まらない（画面いっぱい）");
         }
 
         [Test]
-        public void GetZoomToShowRegion_NarrowPane_LowersBelowPreferredMinimum()
+        public void GetZoomToFillRegion_NarrowOrHugePane()
         {
-            // 狭いペイン（幅 200）では、400% だと枠（256）がはみ出すので、収まる整数倍（2 倍）にする。
-            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(1f, 4f, new Vector2(64f, 64f), 200f, 600f);
-            Assert.AreEqual(2f, zoom);
-
             // 1 倍でも収まらない場合は、整数にそろえずに縮小する。
-            float tiny = TextureComparisonViewportState.GetZoomToShowRegion(1f, 4f, new Vector2(64f, 64f), 60f, 600f);
+            float tiny = TextureComparisonViewportState.GetZoomToFillRegion(new Vector2(64f, 64f), 60f, 600f);
             Assert.Less(tiny, 1f);
             Assert.LessOrEqual(64f * tiny, 60f);
+
+            // 非常に広いペインでも、倍率の段階の最大（3200%）を超えない。
+            float huge = TextureComparisonViewportState.GetZoomToFillRegion(new Vector2(8f, 8f), 4000f, 4000f);
+            Assert.AreEqual(TextureComparisonViewportState.ZoomSteps[TextureComparisonViewportState.ZoomSteps.Length - 1], huge);
+        }
+
+        [TestCase(0, 0, TestName = "左下の角の枠")]
+        [TestCase(960, 960, TestName = "右上の角の枠")]
+        [TestCase(0, 480, TestName = "左端の枠")]
+        [TestCase(480, 480, TestName = "中央の枠")]
+        public void WorstTile_FitsInPane_AndPaneIsFilledWithImage(int tileX, int tileY)
+        {
+            // 「最も劣化した場所へ」と同じ手順: 画面いっぱいの倍率にして、枠の中心へ移動する。
+            const int size = 1024;
+            const float paneWidth = 634f;
+            const float paneHeight = 824f;
+            RectInt tile = new RectInt(tileX, tileY, 64, 64);
+            TextureComparisonViewportState state = new TextureComparisonViewportState();
+            state.SetFit(size, size);
+            float zoom = TextureComparisonViewportState.GetZoomToFillRegion(tile.size, paneWidth, paneHeight);
+            state.SetFixedZoom(zoom, size, size, paneWidth, paneHeight);
+            state.CenterOn(tile.center, size, size, paneWidth, paneHeight);
+
+            RectInt visible = state.GetVisibleTexelRange(size, size, paneWidth, paneHeight);
+            Assert.LessOrEqual(visible.xMin, tile.xMin, "枠の左端が画面に収まる");
+            Assert.GreaterOrEqual(visible.xMax, tile.xMax, "枠の右端が画面に収まる");
+            Assert.LessOrEqual(visible.yMin, tile.yMin, "枠の下端が画面に収まる");
+            Assert.GreaterOrEqual(visible.yMax, tile.yMax, "枠の上端が画面に収まる");
+
+            Rect image = state.GetImageRect(size, size, paneWidth, paneHeight);
+            Assert.LessOrEqual(image.xMin, 0f, "画面の左端まで画像で埋まる");
+            Assert.GreaterOrEqual(image.xMax, paneWidth, "画面の右端まで画像で埋まる");
+            Assert.LessOrEqual(image.yMin, 0f, "画面の上端まで画像で埋まる");
+            Assert.GreaterOrEqual(image.yMax, paneHeight, "画面の下端まで画像で埋まる");
         }
 
         [Test]
@@ -157,7 +187,7 @@ namespace AstcOptimizerDev.Tests
             state.SetFixedZoom(1f, 2048, 2048, PaneWidth, PaneHeight);
             state.PanByPixels(new Vector2(100000f, 100000f), 2048, 2048, PaneWidth, PaneHeight);
 
-            // 右下へドラッグすると画像が右下へ動き、画像の左上が見える。端で止まる。
+            // 右下へドラッグすると画像が右下へ動き、画像の左上が見える。端で止まる（画面は常に画像で埋まる）。
             Rect pixels = state.GetImageRect(2048, 2048, PaneWidth, PaneHeight);
             Assert.AreEqual(0f, pixels.x, 1e-3f, "画像の左端がペインの左端で止まる");
             Assert.AreEqual(0f, pixels.y, 1e-3f, "画像の上端がペインの上端で止まる");

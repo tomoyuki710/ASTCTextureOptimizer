@@ -50,18 +50,54 @@ namespace AstcTextureOptimizer.Editor
             return $"{GetOptionName(target, result)} | {width}x{height} | {payload}";
         }
 
+        /// <summary>用途の表示名（一覧と進捗に出す）。</summary>
+        public static string GetUsageName(TextureUsage usage)
+        {
+            switch (usage)
+            {
+                case TextureUsage.Color:
+                    return "色";
+                case TextureUsage.ColorWithAlpha:
+                    return "色（アルファ付き）";
+                case TextureUsage.NormalMap:
+                    return "法線マップ";
+                case TextureUsage.LinearData:
+                    return "データ（Linear）";
+                default:
+                    return "対象外";
+            }
+        }
+
         /// <summary>局所劣化が最も大きいタイルの範囲（画像座標。左下が原点）。指標がなければ false。</summary>
         public static bool TryGetWorstTile(PreviewTarget target, OptimizationResult result, int mipLevel, out RectInt tile)
         {
-            MipColorMetrics metrics = GetColorMetrics(GetMetrics(target, result), mipLevel);
-            if (metrics == null || metrics.TileSize == 0)
+            tile = default;
+            CandidateMetrics candidate = GetMetrics(target, result);
+            if (candidate == null || candidate.Status != CandidateEvaluationStatus.Evaluated)
             {
-                tile = default;
                 return false;
             }
 
-            tile = new RectInt(metrics.WorstTileX, metrics.WorstTileY, metrics.TileSize, metrics.TileSize);
-            return true;
+            if (candidate.Usage == TextureUsage.NormalMap)
+            {
+                MipNormalMetrics normal = mipLevel < candidate.NormalMips.Count ? candidate.NormalMips[mipLevel] : null;
+                return TryCreateTile(normal?.TileSize ?? 0, normal?.WorstTileX ?? 0, normal?.WorstTileY ?? 0, out tile);
+            }
+
+            if (candidate.Usage == TextureUsage.LinearData)
+            {
+                MipChannelMetrics channels = mipLevel < candidate.ChannelMips.Count ? candidate.ChannelMips[mipLevel] : null;
+                return TryCreateTile(channels?.TileSize ?? 0, channels?.WorstTileX ?? 0, channels?.WorstTileY ?? 0, out tile);
+            }
+
+            MipColorMetrics metrics = GetColorMetrics(candidate, mipLevel);
+            return TryCreateTile(metrics?.TileSize ?? 0, metrics?.WorstTileX ?? 0, metrics?.WorstTileY ?? 0, out tile);
+        }
+
+        private static bool TryCreateTile(int tileSize, int x, int y, out RectInt tile)
+        {
+            tile = new RectInt(x, y, tileSize, tileSize);
+            return tileSize > 0;
         }
 
         public static CandidateRecord FindRecord(OptimizationResult result, CompressionCandidate candidate)

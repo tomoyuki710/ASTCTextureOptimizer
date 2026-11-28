@@ -25,6 +25,9 @@ namespace AstcTextureOptimizer.Editor
         Green,
         Blue,
         Alpha,
+
+        /// <summary>法線マップを復号した法線（n×0.5+0.5 の色）。法線マップ以外では RGB と同じ。</summary>
+        Normal,
     }
 
     /// <summary>アルファ付き画像を表示するときの背景。</summary>

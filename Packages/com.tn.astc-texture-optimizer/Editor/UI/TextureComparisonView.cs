@@ -55,7 +55,13 @@ namespace AstcTextureOptimizer.Editor
                 paneSize = Vector2.Min(paneSize, PixelGrid.PaneSizeInPixels(panes[i], pixelsPerPoint));
             }
 
-            LastPaneSizeInPixels = paneSize;
+            // Layout イベントでは GUILayoutUtility.GetRect が仮の大きさ（最大値）を返すので、ペインの寸法を記録せず、表示状態も変えない。
+            // 記録すると、直後のクリックで呼ばれるボタンの処理（「最も劣化した場所へ」「100%」など）が仮の寸法で倍率や位置を計算してしまう。
+            bool isLayout = Event.current.type == EventType.Layout;
+            if (!isLayout)
+            {
+                LastPaneSizeInPixels = paneSize;
+            }
 
             if (isSideBySide)
             {
@@ -70,7 +76,7 @@ namespace AstcTextureOptimizer.Editor
                 DrawPane(panes[0], paneSize, textures[shown], $"{PaneLetters[shown]}: {labels[shown]}", textureWidth, textureHeight, state, pixelsPerPoint, _highlight);
             }
 
-            bool isChanged = DrawScrollbars(area, content, paneSize, textureWidth, textureHeight, state);
+            bool isChanged = DrawScrollbars(area, content, paneSize, textureWidth, textureHeight, state, !isLayout);
             isChanged |= HandleInput(content, panes, paneCount, paneSize, textureWidth, textureHeight, state, pixelsPerPoint);
             return isChanged;
         }
@@ -103,7 +109,7 @@ namespace AstcTextureOptimizer.Editor
                 GUI.DrawTexture(imagePoints, texture, ScaleMode.StretchToFill, false);
                 if (highlight.HasValue)
                 {
-                    DrawHighlight(imagePixels, highlight.Value, textureWidth, pixelsPerPoint);
+                    DrawHighlight(imagePixels, highlight.Value, textureWidth, pixelsPerPoint, paneSize / pixelsPerPoint);
                 }
 
                 GUI.EndClip();
@@ -121,8 +127,10 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>
         /// 画像座標（左下が原点）の範囲を、ペイン内（クリップ済み、左上が原点）に枠で描く。
+        /// 線は範囲の外側に描くが、ペインの端に接するときはペインの内側に寄せる（外側に描くと切れて見えなくなるため）。
         /// </summary>
-        private static void DrawHighlight(Rect imagePixels, RectInt tile, int textureWidth, float pixelsPerPoint)
+        /// <param name="clipSize">ペインの大きさ（GUI point）。</param>
+        private static void DrawHighlight(Rect imagePixels, RectInt tile, int textureWidth, float pixelsPerPoint, Vector2 clipSize)
         {
             float zoom = imagePixels.width / textureWidth;
             float textureHeight = imagePixels.height / zoom;
@@ -133,10 +141,26 @@ namespace AstcTextureOptimizer.Editor
                 tile.height * zoom);
             Rect r = PixelGrid.PixelsToPoints(tilePixels, pixelsPerPoint);
             float t = HighlightThickness;
-            EditorGUI.DrawRect(new Rect(r.x - t, r.y - t, r.width + (t * 2f), t), HighlightColor);
-            EditorGUI.DrawRect(new Rect(r.x - t, r.yMax, r.width + (t * 2f), t), HighlightColor);
-            EditorGUI.DrawRect(new Rect(r.x - t, r.y, t, r.height), HighlightColor);
-            EditorGUI.DrawRect(new Rect(r.xMax, r.y, t, r.height), HighlightColor);
+
+            // 各辺の線の位置。辺がペインの端にちょうど接しているときだけ、線をペインの内側（範囲の内側）に寄せる。
+            // 辺がペインの外にあるとき（ドラッグで動かしたときなど）は寄せない（線は切れて見えないのが正しい）。
+            float left = IsOnEdge(r.xMin, 0f) ? 0f : r.xMin - t;
+            float top = IsOnEdge(r.yMin, 0f) ? 0f : r.yMin - t;
+            float right = IsOnEdge(r.xMax, clipSize.x) ? clipSize.x - t : r.xMax;
+            float bottom = IsOnEdge(r.yMax, clipSize.y) ? clipSize.y - t : r.yMax;
+            float width = right + t - left;
+            float height = bottom + t - top;
+
+            EditorGUI.DrawRect(new Rect(left, top, width, t), HighlightColor);
+            EditorGUI.DrawRect(new Rect(left, bottom, width, t), HighlightColor);
+            EditorGUI.DrawRect(new Rect(left, top, t, height), HighlightColor);
+            EditorGUI.DrawRect(new Rect(right, top, t, height), HighlightColor);
+        }
+
+        /// <summary>範囲の辺（GUI point）がペインの端に接しているか（線を外側に描くと切れる位置にあるか）。</summary>
+        private static bool IsOnEdge(float edge, float paneEdge)
+        {
+            return Mathf.Abs(edge - paneEdge) < HighlightThickness;
         }
 
         private static GUIStyle LabelStyle
@@ -157,23 +181,31 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        private static bool DrawScrollbars(Rect area, Rect content, Vector2 paneSize, int textureWidth, int textureHeight, TextureComparisonViewportState state)
+        /// <param name="canChangeState">false なら描くだけで、表示位置は変えない（Layout イベントの仮の寸法で位置を変えないため）。</param>
+        private static bool DrawScrollbars(Rect area, Rect content, Vector2 paneSize, int textureWidth, int textureHeight, TextureComparisonViewportState state, bool canChangeState)
         {
             float zoom = state.GetEffectiveZoom(textureWidth, textureHeight, paneSize.x, paneSize.y);
             Vector2 center = state.GetClampedCenter(textureWidth, textureHeight, paneSize.x, paneSize.y, zoom);
-            float visibleWidth = Mathf.Min(textureWidth, paneSize.x / zoom);
-            float visibleHeight = Mathf.Min(textureHeight, paneSize.y / zoom);
+            float visibleWidth = paneSize.x / zoom;
+            float visibleHeight = paneSize.y / zoom;
+
+            // スクロールの範囲は、表示中心として許す範囲（GetCenterRange）に合わせる。合わせないと、スクロールバーが位置を引き戻す。
+            TextureComparisonViewportState.GetCenterRange(textureWidth, visibleWidth, out float minX, out float maxX);
+            TextureComparisonViewportState.GetCenterRange(textureHeight, visibleHeight, out float minY, out float maxY);
 
             Rect horizontalRect = new Rect(content.x, content.yMax, content.width, ScrollbarSize);
             Rect verticalRect = new Rect(content.xMax, content.y, ScrollbarSize, content.height);
-            float left = GUI.HorizontalScrollbar(horizontalRect, center.x - (visibleWidth / 2f), visibleWidth, 0f, textureWidth);
+            float halfWidth = visibleWidth / 2f;
+            float left = GUI.HorizontalScrollbar(horizontalRect, center.x - halfWidth, visibleWidth, minX - halfWidth, maxX + halfWidth);
 
-            // 垂直スクロールバーは上が 0。画像座標は下が 0 なので反転する。
-            float topFromTop = textureHeight - (center.y + (visibleHeight / 2f));
-            float top = GUI.VerticalScrollbar(verticalRect, topFromTop, visibleHeight, 0f, textureHeight);
+            // 垂直スクロールバーは上が 0。画像座標は下が 0 なので反転する（上端からの距離 = textureHeight − 表示の上端）。
+            float halfHeight = visibleHeight / 2f;
+            float topFromTop = textureHeight - (center.y + halfHeight);
+            float top = GUI.VerticalScrollbar(verticalRect, topFromTop, visibleHeight, textureHeight - maxY - halfHeight, textureHeight - minY + halfHeight);
 
-            Vector2 newCenter = new Vector2(left + (visibleWidth / 2f), textureHeight - top - (visibleHeight / 2f));
-            if ((newCenter - center).sqrMagnitude < 1e-6f)
+            Vector2 newCenter = new Vector2(left + halfWidth, textureHeight - top - halfHeight);
+            bool isUnchanged = (newCenter - center).sqrMagnitude < 1e-6f;
+            if (isUnchanged || !canChangeState)
             {
                 return false;
             }

@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
 using UnityEditor;
+using UnityEditor.Build;
 using UnityEngine;
 using Object = UnityEngine.Object;
 
@@ -20,9 +21,6 @@ namespace AstcTextureOptimizer.Editor
 
         private static readonly string[] PaneLetters = { "A", "B", "C" };
 
-        /// <summary>「最も劣化した場所へ」で使う最低倍率。</summary>
-        private const float WorstTileMinimumZoom = 4f;
-
         private const float SelectorLabelWidth = 16f;
 
         private const string HeatmapLabel = "差分（A との違い。黒=同じ → 青 → 緑 → 黄 → 赤=大きく違う）";
@@ -30,6 +28,7 @@ namespace AstcTextureOptimizer.Editor
         private readonly TextureComparisonView _view = new TextureComparisonView();
 
         private OptimizationResult _result;
+        private NormalMapEncoding _normalEncoding = NormalMapEncoding.DXT5nm;
         private TexturePreviewProvider _provider;
         private List<PreviewTarget> _targets = new List<PreviewTarget>();
 
@@ -86,6 +85,14 @@ namespace AstcTextureOptimizer.Editor
 
             _state = new TextureComparisonViewportState();
             _state.SetFit(result.Width, result.Height);
+
+            // 法線マップは、格納値（DXT5nm では X が A に入る）より復号した法線のほうが見比べやすいので、法線の表示で開く。
+            if (result.Usage == TextureUsage.NormalMap)
+            {
+                _state.Channel = PreviewChannel.Normal;
+            }
+
+            _normalEncoding = PlayerSettings.GetNormalMapEncoding(NamedBuildTarget.Android);
             LoadSelected();
         }
 
@@ -165,7 +172,7 @@ namespace AstcTextureOptimizer.Editor
                 }
             }
 
-            _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(55f));
+            _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             _state.Background = (PreviewBackground)EditorGUILayout.EnumPopup(_state.Background, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));
             if (GUILayout.Button("切替 (Space)", EditorStyles.toolbarButton))
@@ -241,10 +248,24 @@ namespace AstcTextureOptimizer.Editor
             for (int i = 0; i < PaneCount; i++)
             {
                 bool isHeatmap = _state.IsHeatmapVisible && i > 0;
-                labels[i] = isHeatmap ? HeatmapLabel : GetPaneLabel(_targets[_paneIndices[i]]);
+                labels[i] = isHeatmap ? GetHeatmapLabel() : GetPaneLabel(_targets[_paneIndices[i]]);
             }
 
             return labels;
+        }
+
+        /// <summary>差分のペインの説明。法線マップとデータ用テクスチャは、何の違いかを付ける。</summary>
+        private string GetHeatmapLabel()
+        {
+            switch (_result.Usage)
+            {
+                case TextureUsage.NormalMap:
+                    return "差分（A との法線の向きの違い。黒=同じ → 青 → 緑 → 黄 → 赤=10 度以上）";
+                case TextureUsage.LinearData:
+                    return "差分（A との値の違い。R・G・B・A のうち最大。黒=同じ → 青 → 緑 → 黄 → 赤=0.1 以上）";
+                default:
+                    return HeatmapLabel;
+            }
         }
 
         private string GetPaneLabel(PreviewTarget target)
@@ -328,12 +349,11 @@ namespace AstcTextureOptimizer.Editor
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
 
-            // 100% などの低い倍率では位置がずれるだけで場所が分からないため、少なくとも 400% に拡大する。
-            // ただし枠が画面からはみ出さないよう、枠に余白を付けてペインに収まる倍率を上限にする（高い倍率で押した場合や、3 枚並べで狭い場合）。
-            float current = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
-            float zoom = TextureComparisonViewportState.GetZoomToShowRegion(current, WorstTileMinimumZoom, tile.size, pane.x, pane.y);
+            // 枠に余白を付けて、画面いっぱいになる倍率にする（今の倍率には依らない）。
+            // 画面は常に画像で埋めるので、枠が画像の端にあるときは中央ではなく端に寄せて表示する。
+            // 枠（余白付き）は表示範囲より小さいので、端に寄せても枠は画面からはみ出さない。
+            float zoom = TextureComparisonViewportState.GetZoomToFillRegion(tile.size, pane.x, pane.y);
             _state.SetFixedZoom(zoom, mipWidth, mipHeight, pane.x, pane.y);
-
             _state.CenterOn(tile.center, mipWidth, mipHeight, pane.x, pane.y);
             _highlightTile = tile;
         }
@@ -433,7 +453,7 @@ namespace AstcTextureOptimizer.Editor
                 for (int i = 0; i < PaneCount; i++)
                 {
                     DecodedMip mip = _provider.GetMip(_images[i], _state.MipLevel);
-                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsSrgb, _state.Channel, _state.Background, _state.Filter);
+                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsSrgb, _state.Channel, _state.Background, _state.Filter, _result.Usage, _normalEncoding);
                 }
 
                 _displayKey = key;
@@ -483,7 +503,7 @@ namespace AstcTextureOptimizer.Editor
 
                 DecodedMip other = _provider.GetMip(_images[i], _state.MipLevel);
                 _provider.RecordMetricsComputation();
-                _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter);
+                _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter, _result.Usage, _normalEncoding);
                 _heatmapKeys[i] = key;
             }
         }

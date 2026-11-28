@@ -106,10 +106,11 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>範囲確認 → 環境確認 → 設定による用途判定（インポート不要の部分）。解析を続けられなければ false。</summary>
-        private static bool TryPrepare(OptimizationResult result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot)
+        private static bool TryPrepare(OptimizationResult result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot, out TextureUsage settingsUsage)
         {
             environment = null;
             snapshot = null;
+            settingsUsage = TextureUsage.NotApplicable;
             ScopeCheckResult scope = TextureTargetScope.ResolveGuid(result.Guid);
             result.AssetPath = scope.Path;
             if (!scope.IsInScope)
@@ -134,13 +135,14 @@ namespace AstcTextureOptimizer.Editor
                 return false;
             }
 
+            settingsUsage = classification.Usage;
             return true;
         }
 
         /// <summary>再判定の手順。yield する文字列は次に行う処理の名前（進捗表示用）。</summary>
         private static IEnumerable<string> RejudgeSteps(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
-            if (!TryPrepare(result, out AndroidEnvironmentReport environment, out _))
+            if (!TryPrepare(result, out AndroidEnvironmentReport environment, out _, out _))
             {
                 yield break;
             }
@@ -182,9 +184,17 @@ namespace AstcTextureOptimizer.Editor
 
         private static IQualityPolicy CreatePolicy(TextureUsage usage, IReadOnlyList<double> knownCutoffs)
         {
-            return usage == TextureUsage.ColorWithAlpha
-                ? (IQualityPolicy)new AlphaQualityPolicy(knownCutoffs)
-                : new ColorQualityPolicy();
+            switch (usage)
+            {
+                case TextureUsage.ColorWithAlpha:
+                    return new AlphaQualityPolicy(knownCutoffs);
+                case TextureUsage.NormalMap:
+                    return new NormalQualityPolicy();
+                case TextureUsage.LinearData:
+                    return new LinearDataQualityPolicy();
+                default:
+                    return new ColorQualityPolicy();
+            }
         }
 
         /// <summary>
@@ -193,7 +203,7 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         private static IEnumerable<string> AnalyzeSteps(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
-            if (!TryPrepare(result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot))
+            if (!TryPrepare(result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot, out TextureUsage settingsUsage))
             {
                 yield break;
             }
@@ -230,7 +240,7 @@ namespace AstcTextureOptimizer.Editor
 
                     cancellationToken.ThrowIfCancellationRequested();
                     yield return StagePrepareReference;
-                    if (!TryEvaluateCurrent(result, session, snapshot, settings, metricCutoffs, current))
+                    if (!TryEvaluateCurrent(result, session, snapshot, settings, metricCutoffs, current, new ReferenceRequest(settingsUsage, environment.AndroidNormalMapEncoding)))
                     {
                         yield break;
                     }
@@ -244,7 +254,8 @@ namespace AstcTextureOptimizer.Editor
 
                 IQualityPolicy policy = CreatePolicy(result.Usage, knownCutoffs);
                 int candidateLimit = CandidateSearch.GetCandidates(settings.Search.Mode).Count;
-                Func<ICandidateEvaluator> createImporterEvaluator = () => CreateImporterEvaluator(result, settings, session, metricCutoffs, isSrgb, candidateLimit);
+                ReferenceRequest referenceRequest = new ReferenceRequest(settingsUsage, environment.AndroidNormalMapEncoding);
+                Func<ICandidateEvaluator> createImporterEvaluator = () => CreateImporterEvaluator(result, settings, session, metricCutoffs, isSrgb, referenceRequest, candidateLimit);
                 CachedCandidateEvaluator cached = cache?.CreateCandidateEvaluator(result.Usage, metricCutoffs, createImporterEvaluator);
                 ICandidateEvaluator evaluator = cached ?? createImporterEvaluator();
                 foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, policy, settings.Profile, settings.Search, cancellationToken))
@@ -333,10 +344,11 @@ namespace AstcTextureOptimizer.Editor
             AndroidImportSnapshot snapshot,
             TextureAnalysisSettings settings,
             IReadOnlyList<double> metricCutoffs,
-            CurrentImport current)
+            CurrentImport current,
+            ReferenceRequest request)
         {
             Report(settings, result.AssetPath, StagePrepareReference);
-            if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, current.IsSrgb, settings.Parameters))
+            if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, current.IsSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters))
             {
                 result.Status = OptimizationStatus.ReviewRequired;
                 result.Reason = "参照（非圧縮）と現行で寸法・mip・色空間が一致しない";
@@ -360,12 +372,13 @@ namespace AstcTextureOptimizer.Editor
             AnalysisImportSession session,
             IReadOnlyList<double> metricCutoffs,
             bool isSrgb,
+            ReferenceRequest request,
             int candidateLimit)
         {
             if (!session.HasReference)
             {
                 Report(settings, result.AssetPath, "非圧縮参照のインポート");
-                bool isPrepared = session.TryPrepareReference(result.Width, result.Height, result.MipCount, isSrgb, settings.Parameters);
+                bool isPrepared = session.TryPrepareReference(result.Width, result.Height, result.MipCount, isSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters);
                 if (!isPrepared || session.Reference.Usage != result.Usage)
                 {
                     throw new InvalidOperationException("保存済みの現行の結果と参照（非圧縮）の寸法・色空間・用途が一致しない");
@@ -420,6 +433,20 @@ namespace AstcTextureOptimizer.Editor
             result.Status = OptimizationStatus.NotApplicable;
             result.Usage = TextureUsage.NotApplicable;
             result.Reason = reason;
+        }
+
+        /// <summary>参照の準備に必要な、設定による用途と法線の Encoding。</summary>
+        private readonly struct ReferenceRequest
+        {
+            public ReferenceRequest(TextureUsage settingsUsage, UnityEditor.NormalMapEncoding normalEncoding)
+            {
+                SettingsUsage = settingsUsage;
+                NormalEncoding = normalEncoding;
+            }
+
+            public TextureUsage SettingsUsage { get; }
+
+            public UnityEditor.NormalMapEncoding NormalEncoding { get; }
         }
 
         /// <summary>現行版のインポート結果（参照の準備と現行の評価を次のステップで行うため保持する）。</summary>

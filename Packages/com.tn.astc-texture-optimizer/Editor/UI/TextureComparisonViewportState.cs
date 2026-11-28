@@ -133,14 +133,14 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// ある範囲を枠で示すときの倍率。今の倍率と <paramref name="preferredMinimum"/> の大きいほうを基本にし、
-        /// 範囲に余白（<paramref name="margin"/> 倍）を付けてペインに収まる最大の倍率を上限にする。
-        /// 1 倍以上なら、くっきり表示できるよう整数倍に切り捨てる。
+        /// ある範囲を枠で示すときの倍率: 範囲に余白（<paramref name="margin"/> 倍）を付けてペインに収まる最大の倍率
+        /// （枠が画面いっぱいになる。2026-11-28 のユーザー判断）。1 倍以上なら、くっきり表示できるよう整数倍に切り捨てる。
+        /// 上限は <see cref="ZoomSteps"/> の最大。今の倍率には依らない。
         /// </summary>
-        public static float GetZoomToShowRegion(float currentZoom, float preferredMinimum, Vector2 regionSize, float paneWidth, float paneHeight, float margin = 1.25f)
+        public static float GetZoomToFillRegion(Vector2 regionSize, float paneWidth, float paneHeight, float margin = 1.25f)
         {
             float fit = Mathf.Min(paneWidth / (regionSize.x * margin), paneHeight / (regionSize.y * margin));
-            float zoom = Mathf.Min(Mathf.Max(currentZoom, preferredMinimum), fit);
+            float zoom = Mathf.Min(fit, ZoomSteps[ZoomSteps.Length - 1]);
             return zoom >= 1f ? Mathf.Floor(zoom) : zoom;
         }
 
@@ -201,8 +201,7 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// 端のクランプ。画像がペインより大きい軸では端が見切れない範囲に、小さい軸では中央に固定する。
-        /// 左右ペインは同じ状態と同じ寸法を使うため、クランプ結果も一致する。
+        /// 表示中心のクランプ。左右ペインは同じ状態と同じ寸法を使うため、クランプ結果も一致する。範囲は <see cref="GetCenterRange"/>。
         /// </summary>
         public Vector2 GetClampedCenter(int textureWidth, int textureHeight, float paneWidth, float paneHeight, float zoom)
         {
@@ -211,15 +210,29 @@ namespace AstcTextureOptimizer.Editor
                 ClampAxis(Center.y, textureHeight, paneHeight / zoom));
         }
 
-        private static float ClampAxis(float center, int textureLength, float visibleLength)
+        /// <summary>
+        /// 1 軸の表示中心（画像座標）として許す範囲。画面を常に画像で埋める（2026-11-28 のユーザー判断）:
+        /// 画像のほうが大きい軸では、画像の端がペインの端より内側に来ない範囲。画像がペインに収まる軸では中央に固定する。
+        /// そのため、画像の端の近くで縮小すると、画像の端がペインの端にそろうよう表示位置が動く。
+        /// </summary>
+        public static void GetCenterRange(int textureLength, float visibleLength, out float min, out float max)
         {
             if (visibleLength >= textureLength)
             {
-                return textureLength / 2f;
+                min = textureLength / 2f;
+                max = min;
+                return;
             }
 
             float half = visibleLength / 2f;
-            return Mathf.Clamp(center, half, textureLength - half);
+            min = half;
+            max = textureLength - half;
+        }
+
+        private static float ClampAxis(float center, int textureLength, float visibleLength)
+        {
+            GetCenterRange(textureLength, visibleLength, out float min, out float max);
+            return Mathf.Clamp(center, min, max);
         }
 
         private void FreezeFitZoom(float zoom)

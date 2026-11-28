@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Threading;
+using UnityEditor;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -65,7 +66,9 @@ namespace AstcTextureOptimizer.Editor
         /// 非圧縮参照（Android を RGBA32 に明示、その他の設定は保持）をインポートし、期待する寸法・mip・色空間と
         /// 一致すれば用途を判定して保持する。一致しなければ false。
         /// </summary>
-        public bool TryPrepareReference(int width, int height, int mipCount, bool isSrgb, MetricsParameters parameters)
+        /// <param name="settingsUsage">Import 設定による用途（<see cref="TextureUsageClassifier.ClassifyBySettings"/> の結果）。</param>
+        /// <param name="normalEncoding">Android の Normal Map Encoding（法線マップの復号に使う）。</param>
+        public bool TryPrepareReference(int width, int height, int mipCount, bool isSrgb, TextureUsage settingsUsage, NormalMapEncoding normalEncoding, MetricsParameters parameters)
         {
             _counters.ImportCount++;
             ImportedTexture reference = GetBackend().ImportReference();
@@ -82,8 +85,8 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _counters.DecodedMipCount += referenceMips.Count;
-            TextureUsage usage = TextureUsageClassifier.ClassifyAlpha(referenceMips);
-            Reference = new PreparedReference(usage, referenceMips, parameters);
+            TextureUsage usage = TextureUsageClassifier.ClassifyReference(settingsUsage, referenceMips);
+            Reference = new PreparedReference(usage, referenceMips, parameters, normalEncoding);
             ReferenceWidth = reference.Width;
             ReferenceHeight = reference.Height;
             ReferenceMipCount = reference.MipCount;

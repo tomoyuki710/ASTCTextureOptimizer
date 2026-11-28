@@ -55,6 +55,56 @@ namespace AstcTextureOptimizer.Editor
         public string usage;
         public List<CacheColorMip> colorMips = new List<CacheColorMip>();
         public List<CacheAlphaMip> alphaMips = new List<CacheAlphaMip>();
+
+        /// <summary>NormalMap 用途の mip 別指標（Phase 5 で追加。古いファイルでは空）。</summary>
+        public List<CacheNormalMip> normalMips = new List<CacheNormalMip>();
+
+        /// <summary>LinearData 用途の mip 別指標（Phase 5 で追加。古いファイルでは空）。</summary>
+        public List<CacheChannelMip> channelMips = new List<CacheChannelMip>();
+    }
+
+    [Serializable]
+    public sealed class CacheNormalMip
+    {
+        public int mipLevel;
+        public int width;
+        public int height;
+        public double meanAngle;
+        public double p95Angle;
+        public double p99Angle;
+        public double maxAngle;
+        public int invalidPixelCount;
+        public int tileSize;
+        public bool hasMaxTileMeanAngle;
+        public double maxTileMeanAngle;
+        public int worstTileX;
+        public int worstTileY;
+    }
+
+    [Serializable]
+    public sealed class CacheChannelMip
+    {
+        public int mipLevel;
+        public int width;
+        public int height;
+        public int tileSize;
+        public int worstTileX;
+        public int worstTileY;
+        public List<CacheChannel> channels = new List<CacheChannel>();
+    }
+
+    [Serializable]
+    public sealed class CacheChannel
+    {
+        public int channel;
+        public double mae;
+        public double p95;
+        public double p99;
+        public double max;
+        public bool hasMaxTileMae;
+        public double maxTileMae;
+        public bool isBinary;
+        public double mismatchRate;
     }
 
     [Serializable]

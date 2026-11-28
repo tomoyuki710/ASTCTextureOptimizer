@@ -13,6 +13,68 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>v1（現段階）の評価対象外。</summary>
         NotApplicable,
+
+        /// <summary>法線マップ（textureType = NormalMap）。復号した法線の角度差で評価する（仕様第6.3節）。</summary>
+        NormalMap,
+
+        /// <summary>データ用テクスチャ（textureType = Default、sRGB オフ。マスクなど）。格納値をチャンネルごとに評価する（仕様第6.4節）。</summary>
+        LinearData,
+    }
+
+    /// <summary>1 mip の法線の指標（参照 vs 対象。角度は度）。</summary>
+    public sealed class MipNormalMetrics
+    {
+        public int MipLevel;
+        public int Width;
+        public int Height;
+
+        public double MeanAngle;
+        public double P95Angle;
+        public double P99Angle;
+        public double MaxAngle;
+
+        /// <summary>復号できない（長さ 0 など）画素の数。角度の統計には含めない。</summary>
+        public int InvalidPixelCount;
+
+        /// <summary>局所タイルのサイズ。0 ならタイル評価なし。</summary>
+        public int TileSize;
+        public double? MaxTileMeanAngle;
+        public int WorstTileX;
+        public int WorstTileY;
+    }
+
+    /// <summary>1 チャンネルの指標（格納値の絶対誤差、0..1）。</summary>
+    public sealed class ChannelErrorMetrics
+    {
+        /// <summary>0 = R、1 = G、2 = B、3 = A。</summary>
+        public int Channel;
+
+        public double Mae;
+        public double P95;
+        public double P99;
+        public double Max;
+        public double? MaxTileMae;
+
+        /// <summary>参照のこのチャンネルが二値に近い（Metallic など）なら true。そのときだけ MismatchRate を使う。</summary>
+        public bool IsBinary;
+
+        /// <summary>0.5 を境にした分類が参照と異なる画素の割合（0..1）。</summary>
+        public double MismatchRate;
+    }
+
+    /// <summary>1 mip のデータ用テクスチャの指標（仕様第6.4節）。</summary>
+    public sealed class MipChannelMetrics
+    {
+        public int MipLevel;
+        public int Width;
+        public int Height;
+
+        public List<ChannelErrorMetrics> Channels = new List<ChannelErrorMetrics>();
+
+        /// <summary>局所タイルのサイズ。0 ならタイル評価なし。最悪タイルは全チャンネルのうち MAE が最大のもの。</summary>
+        public int TileSize;
+        public int WorstTileX;
+        public int WorstTileY;
     }
 
     /// <summary>1 mip の色指標（参照 vs 対象）。閾値に依存しない測定値のみを持つ。</summary>
@@ -110,7 +172,29 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>ColorWithAlpha 用途の mip 別指標。</summary>
         public List<MipAlphaMetrics> AlphaMips = new List<MipAlphaMetrics>();
 
-        public int MipCount => Usage == TextureUsage.ColorWithAlpha ? AlphaMips.Count : ColorMips.Count;
+        /// <summary>NormalMap 用途の mip 別指標。</summary>
+        public List<MipNormalMetrics> NormalMips = new List<MipNormalMetrics>();
+
+        /// <summary>LinearData 用途の mip 別指標。</summary>
+        public List<MipChannelMetrics> ChannelMips = new List<MipChannelMetrics>();
+
+        public int MipCount
+        {
+            get
+            {
+                switch (Usage)
+                {
+                    case TextureUsage.ColorWithAlpha:
+                        return AlphaMips.Count;
+                    case TextureUsage.NormalMap:
+                        return NormalMips.Count;
+                    case TextureUsage.LinearData:
+                        return ChannelMips.Count;
+                    default:
+                        return ColorMips.Count;
+                }
+            }
+        }
 
         public static CandidateMetrics CreateFailed(CompressionCandidate candidate, long payloadBytes, TextureUsage usage, string reason)
         {

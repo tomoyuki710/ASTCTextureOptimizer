@@ -56,6 +56,20 @@ namespace AstcTextureOptimizer.Editor
         public double AlphaMismatchRateMax = 0.005;
         public double AlphaAreaDifferenceMaxPp = 0.5;
 
+        // 法線マップ（角度は度。仕様第6.7節の暫定 Strict。タイルの平均は仕様に数値が無いため仮の値）
+        public double NormalMeanAngleMax = 2.0;
+        public double NormalP95AngleMax = 5.0;
+        public double NormalP99AngleMax = 10.0;
+        public double NormalP95IncreaseMax = 1.0;
+        public double NormalTileMeanAngleMax = 5.0;
+
+        // データ用テクスチャ（各チャンネルの格納値の誤差、0..1。仕様第6.7節の暫定 Strict。タイルの MAE は仮の値）
+        public double ChannelMaeMax = 0.01;
+        public double ChannelP99Max = 0.05;
+        public double ChannelP99IncreaseMax = 0.01;
+        public double ChannelMismatchRateMax = 0.005;
+        public double ChannelTileMaeMax = 0.03;
+
         /// <summary>
         /// true なら mip 0（原寸）だけで合否を判定する（2026-11-28 のユーザー判断。当面の既定）。
         /// 測定は従来どおり全 mip で行うので、false に戻せば保存済みの測定値で全 mip の判定に戻せる。
@@ -73,6 +87,7 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>
         /// 厳しめ: 画質の落ち方が小さい素材だけを 1 段階（6x6 → 8x8）小さくする程度。
         /// 実画像では 3 件が 8x8 推奨（Plaster・WoodPlanks・Leaf）。SSIM の現行比低下 0.03 以下が主な条件。
+        /// 法線マップとデータ用テクスチャ（Phase 5）は、厳しめを仕様第6.7節の値にし、標準・緩めは仮の値（実画像の目視で決め直す）。
         /// </summary>
         public static QualityProfile CreateStrict()
         {
@@ -91,6 +106,16 @@ namespace AstcTextureOptimizer.Editor
                 AlphaMismatchRateMax = 0.005,
                 AlphaAreaDifferenceMaxPp = 0.5,
                 SmallMipMeanDeltaEIncreaseMax = 0.5,
+                NormalMeanAngleMax = 2.0,
+                NormalP95AngleMax = 5.0,
+                NormalP99AngleMax = 10.0,
+                NormalP95IncreaseMax = 1.0,
+                NormalTileMeanAngleMax = 5.0,
+                ChannelMaeMax = 0.01,
+                ChannelP99Max = 0.05,
+                ChannelP99IncreaseMax = 0.01,
+                ChannelMismatchRateMax = 0.005,
+                ChannelTileMaeMax = 0.03,
             };
         }
 
@@ -116,6 +141,16 @@ namespace AstcTextureOptimizer.Editor
                 AlphaMismatchRateMax = 0.01,
                 AlphaAreaDifferenceMaxPp = 1.0,
                 SmallMipMeanDeltaEIncreaseMax = 1.0,
+                NormalMeanAngleMax = 3.0,
+                NormalP95AngleMax = 7.0,
+                NormalP99AngleMax = 12.0,
+                NormalP95IncreaseMax = 2.0,
+                NormalTileMeanAngleMax = 7.0,
+                ChannelMaeMax = 0.02,
+                ChannelP99Max = 0.1,
+                ChannelP99IncreaseMax = 0.02,
+                ChannelMismatchRateMax = 0.01,
+                ChannelTileMaeMax = 0.05,
             };
         }
 
@@ -141,6 +176,16 @@ namespace AstcTextureOptimizer.Editor
                 AlphaMismatchRateMax = 0.02,
                 AlphaAreaDifferenceMaxPp = 2.0,
                 SmallMipMeanDeltaEIncreaseMax = 1.5,
+                NormalMeanAngleMax = 4.0,
+                NormalP95AngleMax = 9.0,
+                NormalP99AngleMax = 15.0,
+                NormalP95IncreaseMax = 3.0,
+                NormalTileMeanAngleMax = 9.0,
+                ChannelMaeMax = 0.03,
+                ChannelP99Max = 0.15,
+                ChannelP99IncreaseMax = 0.03,
+                ChannelMismatchRateMax = 0.02,
+                ChannelTileMaeMax = 0.07,
             };
         }
 
