@@ -13,15 +13,21 @@ namespace AstcTextureOptimizer.Editor
     {
         private readonly AndroidImportSnapshot _snapshot;
         private readonly AnalysisCounters _counters;
+        private readonly string _expectedSourceSha256;
 
         private TemporaryTextureWorkspace _workspace;
         private UnityImporterBackend _backend;
         private bool _isDisposed;
 
-        public AnalysisImportSession(AndroidImportSnapshot snapshot, AnalysisCounters counters)
+        /// <param name="expectedSourceSha256">
+        /// 入力指紋に使った元ファイルの SHA-256。null 以外なら、作業コピーを作った直後に内容を照合し、
+        /// 違えば <see cref="SourceChangedException"/> を投げる（解析中に元画像が変わった場合に古い指紋で保存しないため）。
+        /// </param>
+        public AnalysisImportSession(AndroidImportSnapshot snapshot, AnalysisCounters counters, string expectedSourceSha256 = null)
         {
             _snapshot = snapshot;
             _counters = counters;
+            _expectedSourceSha256 = expectedSourceSha256;
         }
 
         /// <summary>準備済みの非圧縮参照（<see cref="TryPrepareReference"/> の成功後）。</summary>
@@ -122,12 +128,20 @@ namespace AstcTextureOptimizer.Editor
                 throw new ObjectDisposedException(nameof(AnalysisImportSession));
             }
 
-            if (_backend == null)
+            if (_backend != null)
             {
-                _workspace = TemporaryTextureWorkspace.Create();
-                _backend = new UnityImporterBackend(_workspace, _snapshot);
+                return _backend;
             }
 
+            _workspace = TemporaryTextureWorkspace.Create();
+            UnityImporterBackend backend = new UnityImporterBackend(_workspace, _snapshot);
+            bool isSourceChanged = _expectedSourceSha256 != null && CacheFingerprint.ComputeFileSha256(backend.WorkingAssetPath) != _expectedSourceSha256;
+            if (isSourceChanged)
+            {
+                throw new SourceChangedException(_snapshot.AssetPath);
+            }
+
+            _backend = backend;
             return _backend;
         }
 

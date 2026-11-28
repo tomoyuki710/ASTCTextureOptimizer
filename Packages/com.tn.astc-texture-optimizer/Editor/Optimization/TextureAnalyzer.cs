@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Diagnostics;
 using System.Linq;
 using System.Threading;
 
@@ -45,9 +44,26 @@ namespace AstcTextureOptimizer.Editor
     /// </summary>
     public static class TextureAnalyzer
     {
+        public const string StageImportCurrent = "現行版のインポートと復号";
+        public const string StagePrepareReference = "非圧縮参照のインポートと現行版の画質評価";
+        public const string StageEvaluateCandidate = "候補の圧縮・復号・画質評価";
+        public const string StageRejudge = "保存済みの指標による再判定";
         public static OptimizationResult Analyze(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
-            return Run(guid, settings, cancellationToken, AnalyzeCore);
+            using (TextureAnalysisRun run = CreateAnalysisRun(guid, settings, cancellationToken))
+            {
+                return run.RunToEnd();
+            }
+        }
+
+        /// <summary>
+        /// ステップ実行用の解析（解析ジョブ用）。<see cref="TextureAnalysisRun.Step"/> を呼ぶたびに 1 段階
+        /// （現行のインポート、参照の準備と現行の評価、候補 1 つ）だけ進む。途中で Dispose すると作業領域を消して中断する。
+        /// </summary>
+        public static TextureAnalysisRun CreateAnalysisRun(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
+        {
+            OptimizationResult result = CreateResult(guid);
+            return new TextureAnalysisRun(result, AnalyzeSteps(result, settings, cancellationToken));
         }
 
         /// <summary>
@@ -57,42 +73,27 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public static OptimizationResult Rejudge(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
+            using (TextureAnalysisRun run = CreateRejudgeRun(guid, settings, cancellationToken))
+            {
+                return run.RunToEnd();
+            }
+        }
+
+        /// <summary>ステップ実行用の再判定。settings.Cache が必要。</summary>
+        public static TextureAnalysisRun CreateRejudgeRun(string guid, TextureAnalysisSettings settings, CancellationToken cancellationToken)
+        {
             if (settings.Cache == null)
             {
                 throw new ArgumentException("再判定には settings.Cache が必要です。", nameof(settings));
             }
 
-            return Run(guid, settings, cancellationToken, RejudgeCore);
+            OptimizationResult result = CreateResult(guid);
+            return new TextureAnalysisRun(result, RejudgeSteps(result, settings, cancellationToken));
         }
 
-        private static OptimizationResult Run(
-            string guid,
-            TextureAnalysisSettings settings,
-            CancellationToken cancellationToken,
-            Action<OptimizationResult, TextureAnalysisSettings, CancellationToken> core)
+        private static OptimizationResult CreateResult(string guid)
         {
-            Stopwatch stopwatch = Stopwatch.StartNew();
-            OptimizationResult result = new OptimizationResult { Guid = guid, Usage = TextureUsage.NotApplicable };
-            try
-            {
-                core(result, settings, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                result.Status = OptimizationStatus.Cancelled;
-                result.Recommended = null;
-                result.Reason = "キャンセルされた";
-            }
-            catch (Exception exception)
-            {
-                result.Status = OptimizationStatus.Failed;
-                result.Recommended = null;
-                result.Reason = exception.GetType().Name + ": " + exception.Message;
-            }
-
-            result.CandidateImportCount = result.Counters.CandidateImportCount;
-            result.ElapsedSeconds = stopwatch.Elapsed.TotalSeconds;
-            return result;
+            return new OptimizationResult { Guid = guid, Usage = TextureUsage.NotApplicable };
         }
 
         /// <summary>範囲確認 → 環境確認 → 設定による用途判定（インポート不要の部分）。解析を続けられなければ false。</summary>
@@ -127,11 +128,12 @@ namespace AstcTextureOptimizer.Editor
             return true;
         }
 
-        private static void RejudgeCore(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
+        /// <summary>再判定の手順。yield する文字列は次に行う処理の名前（進捗表示用）。</summary>
+        private static IEnumerable<string> RejudgeSteps(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
             if (!TryPrepare(result, out AndroidEnvironmentReport environment, out _))
             {
-                return;
+                yield break;
             }
 
             IReadOnlyList<double> knownCutoffs = settings.KnownCutoffs ?? Array.Empty<double>();
@@ -141,12 +143,17 @@ namespace AstcTextureOptimizer.Editor
             {
                 result.Status = OptimizationStatus.NotAnalyzed;
                 result.Reason = "未解析: 現在の入力・現行設定に対する現行の結果が保存されていない（Analyze が必要）";
-                return;
+                yield break;
             }
 
             result.Counters.IsCurrentFromCache = true;
             CacheOnlyEvaluator evaluator = new CacheOnlyEvaluator(cache.CreateCandidateEvaluator(result.Usage, metricCutoffs, CreateNoInnerEvaluator), result.Usage);
-            CandidateSearch.Search(result, evaluator, CreatePolicy(result.Usage, knownCutoffs), settings.Profile, settings.Search, cancellationToken);
+            foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, CreatePolicy(result.Usage, knownCutoffs), settings.Profile, settings.Search, cancellationToken))
+            {
+                result.Counters.CandidateCacheHitCount = evaluator.HitCount;
+                yield return StageRejudge;
+            }
+
             result.Counters.CandidateCacheHitCount = evaluator.HitCount;
             ApplyUnknownCutoffIfNeeded(result, settings);
         }
@@ -172,18 +179,22 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        private static void AnalyzeCore(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
+        /// <summary>
+        /// 解析の手順。yield する文字列は次に行う処理の名前（進捗表示用）。範囲確認・入力指紋の計算・キャッシュの照合と、
+        /// 作業コピー用の設定スナップショットの取得は同じステップで行う（間に設定が変わって食い違わないようにするため）。
+        /// </summary>
+        private static IEnumerable<string> AnalyzeSteps(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
             if (!TryPrepare(result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot))
             {
-                return;
+                yield break;
             }
 
             IReadOnlyList<double> knownCutoffs = settings.KnownCutoffs ?? Array.Empty<double>();
             List<double> metricCutoffs = knownCutoffs.Union(settings.Parameters.InformationalCutoffs).ToList();
             TextureCacheSession cache = OpenCache(result, settings, environment);
 
-            using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters))
+            using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters, cache?.SourceFileSha256))
             {
                 bool isSrgb;
                 bool isRestored = cache != null && cache.TryRestoreCurrent(result, metricCutoffs);
@@ -194,29 +205,38 @@ namespace AstcTextureOptimizer.Editor
                 }
                 else
                 {
-                    if (!TryAnalyzeCurrent(result, session, snapshot, settings, metricCutoffs, cancellationToken, out isSrgb))
+                    yield return StageImportCurrent;
+                    if (!TryImportCurrent(result, session, snapshot, settings, out CurrentImport current))
                     {
-                        return;
+                        yield break;
                     }
 
+                    cancellationToken.ThrowIfCancellationRequested();
+                    yield return StagePrepareReference;
+                    if (!TryEvaluateCurrent(result, session, snapshot, settings, metricCutoffs, current))
+                    {
+                        yield break;
+                    }
+
+                    isSrgb = current.IsSrgb;
                     cache?.StoreCurrent(result, isSrgb);
                 }
 
                 cancellationToken.ThrowIfCancellationRequested();
+                yield return StageEvaluateCandidate;
 
                 IQualityPolicy policy = CreatePolicy(result.Usage, knownCutoffs);
                 int candidateLimit = CandidateSearch.GetCandidates(settings.Search.Mode).Count;
                 Func<ICandidateEvaluator> createImporterEvaluator = () => CreateImporterEvaluator(result, settings, session, metricCutoffs, isSrgb, candidateLimit);
-                if (cache == null)
+                CachedCandidateEvaluator cached = cache?.CreateCandidateEvaluator(result.Usage, metricCutoffs, createImporterEvaluator);
+                ICandidateEvaluator evaluator = cached ?? createImporterEvaluator();
+                foreach (CandidateRecord _ in CandidateSearch.SearchSteps(result, evaluator, policy, settings.Profile, settings.Search, cancellationToken))
                 {
-                    CandidateSearch.Search(result, createImporterEvaluator(), policy, settings.Profile, settings.Search, cancellationToken);
+                    result.Counters.CandidateCacheHitCount = cached?.CacheHitCount ?? 0;
+                    yield return StageEvaluateCandidate;
                 }
-                else
-                {
-                    CachedCandidateEvaluator evaluator = cache.CreateCandidateEvaluator(result.Usage, metricCutoffs, createImporterEvaluator);
-                    CandidateSearch.Search(result, evaluator, policy, settings.Profile, settings.Search, cancellationToken);
-                    result.Counters.CandidateCacheHitCount = evaluator.CacheHitCount;
-                }
+
+                result.Counters.CandidateCacheHitCount = cached?.CacheHitCount ?? 0;
             }
 
             ApplyUnknownCutoffIfNeeded(result, settings);
@@ -236,42 +256,50 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// 現行版と非圧縮参照をインポートし、現行の結果（寸法・形式・用途・現行の指標）を result に設定する。
-        /// 評価対象外・要確認で解析を終える場合は false。
+        /// 現行版をインポートして復号し、寸法・形式を result に設定する。現行が ASTC LDR でなければ評価対象外として false。
         /// </summary>
-        private static bool TryAnalyzeCurrent(
+        private static bool TryImportCurrent(
+            OptimizationResult result,
+            AnalysisImportSession session,
+            AndroidImportSnapshot snapshot,
+            TextureAnalysisSettings settings,
+            out CurrentImport current)
+        {
+            // 現行版: 実インポート結果の形式で ASTC LDR であることを確認する（GetAutomaticFormat だけを信用しない）。
+            current = null;
+            Report(settings, result.AssetPath, StageImportCurrent);
+            ImportedTexture imported = session.ImportCurrent();
+            if (!AstcBlockFormat.TryFromTextureFormat(imported.Format, out AstcBlockFormat currentFormat))
+            {
+                SetNotApplicable(result, $"現行の Android 実効形式が ASTC LDR ではない（{imported.Format}）");
+                result.CurrentFormat = imported.Format.ToString();
+                return false;
+            }
+
+            result.Width = imported.Width;
+            result.Height = imported.Height;
+            result.MipCount = imported.MipCount;
+            result.CurrentFormat = currentFormat.Name;
+            result.CurrentQuality = snapshot.EffectiveCompressionQuality;
+            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(imported.Width, imported.Height, imported.MipCount, currentFormat);
+            current = new CurrentImport(currentFormat, imported.IsSrgb, session.DecodeAllMips(imported));
+            return true;
+        }
+
+        /// <summary>
+        /// 非圧縮参照（Android を RGBA32 に明示、その他の設定は保持）をインポートし、用途と現行の指標を result に設定する。
+        /// 参照と現行で寸法・mip・色空間が一致しなければ要確認として false。
+        /// </summary>
+        private static bool TryEvaluateCurrent(
             OptimizationResult result,
             AnalysisImportSession session,
             AndroidImportSnapshot snapshot,
             TextureAnalysisSettings settings,
             IReadOnlyList<double> metricCutoffs,
-            CancellationToken cancellationToken,
-            out bool isSrgb)
+            CurrentImport current)
         {
-            // 現行版: 実インポート結果の形式で ASTC LDR であることを確認する（GetAutomaticFormat だけを信用しない）。
-            Report(settings, result.AssetPath, "現行版のインポートと復号");
-            ImportedTexture current = session.ImportCurrent();
-            isSrgb = current.IsSrgb;
-            if (!AstcBlockFormat.TryFromTextureFormat(current.Format, out AstcBlockFormat currentFormat))
-            {
-                SetNotApplicable(result, $"現行の Android 実効形式が ASTC LDR ではない（{current.Format}）");
-                result.CurrentFormat = current.Format.ToString();
-                return false;
-            }
-
-            result.Width = current.Width;
-            result.Height = current.Height;
-            result.MipCount = current.MipCount;
-            result.CurrentFormat = currentFormat.Name;
-            result.CurrentQuality = snapshot.EffectiveCompressionQuality;
-            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(current.Width, current.Height, current.MipCount, currentFormat);
-            List<DecodedMip> currentMips = session.DecodeAllMips(current);
-
-            cancellationToken.ThrowIfCancellationRequested();
-
-            // 非圧縮参照（Android を RGBA32 に明示、その他の設定は保持）。
-            Report(settings, result.AssetPath, "非圧縮参照のインポート");
-            if (!session.TryPrepareReference(current.Width, current.Height, current.MipCount, isSrgb, settings.Parameters))
+            Report(settings, result.AssetPath, StagePrepareReference);
+            if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, current.IsSrgb, settings.Parameters))
             {
                 result.Status = OptimizationStatus.ReviewRequired;
                 result.Reason = "参照（非圧縮）と現行で寸法・mip・色空間が一致しない";
@@ -279,11 +307,9 @@ namespace AstcTextureOptimizer.Editor
             }
 
             result.Usage = session.Reference.Usage;
-
-            Report(settings, result.AssetPath, "現行版の画質評価");
-            CompressionCandidate currentCandidate = new CompressionCandidate(currentFormat, (CompressorQuality)snapshot.EffectiveCompressionQuality);
-            result.BaselineMetrics = session.EvaluateMetrics(currentMips, currentCandidate, result.CurrentBytes, metricCutoffs);
-            currentMips.Clear();
+            CompressionCandidate currentCandidate = new CompressionCandidate(current.Format, (CompressorQuality)snapshot.EffectiveCompressionQuality);
+            result.BaselineMetrics = session.EvaluateMetrics(current.Mips, currentCandidate, result.CurrentBytes, metricCutoffs);
+            current.Mips.Clear();
             return true;
         }
 
@@ -340,6 +366,23 @@ namespace AstcTextureOptimizer.Editor
             result.Status = OptimizationStatus.NotApplicable;
             result.Usage = TextureUsage.NotApplicable;
             result.Reason = reason;
+        }
+
+        /// <summary>現行版のインポート結果（参照の準備と現行の評価を次のステップで行うため保持する）。</summary>
+        private sealed class CurrentImport
+        {
+            public CurrentImport(AstcBlockFormat format, bool isSrgb, List<DecodedMip> mips)
+            {
+                Format = format;
+                IsSrgb = isSrgb;
+                Mips = mips;
+            }
+
+            public AstcBlockFormat Format { get; }
+
+            public bool IsSrgb { get; }
+
+            public List<DecodedMip> Mips { get; }
         }
 
         /// <summary>再判定用: 保存済みの測定値だけを返し、無ければ Missing（未評価）を返す評価器。</summary>

@@ -13,7 +13,8 @@ namespace AstcTextureOptimizer.Editor
     /// </summary>
     public sealed class TextureComparisonWindow : EditorWindow
     {
-        private static readonly float[] ZoomButtons = { 1f, 2f, 4f, 8f };
+        // 倍率ボタンは原寸（100%）だけ。それ以上の拡大はマウスホイールで行う。
+        private static readonly float[] ZoomButtons = { 1f };
 
         private readonly TextureComparisonView _view = new TextureComparisonView();
 
@@ -132,7 +133,6 @@ namespace AstcTextureOptimizer.Editor
                 }
             }
 
-            _state.Filter = (PreviewFilter)EditorGUILayout.EnumPopup(_state.Filter, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(55f));
             _state.Background = (PreviewBackground)EditorGUILayout.EnumPopup(_state.Background, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));

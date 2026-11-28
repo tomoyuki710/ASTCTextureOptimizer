@@ -1,0 +1,305 @@
+using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
+
+namespace AstcTextureOptimizer.Editor
+{
+    /// <summary>
+    /// 解析ジョブ（仕様第9.1節）。開始時に固定した対象を 1 枚ずつ、ステップ実行で解析する。
+    /// <see cref="Tick"/> を呼ぶたびに、時間の予算内でステップを進める（Editor を占有し続けないため）。
+    /// キャンセルは次のステップの境界で止まり、評価済みの候補はキャッシュに残る。再開は同じ対象で新しいジョブを作り、
+    /// キャッシュにより不足分だけを処理する。Unity API を使うためメインスレッドで使うこと。
+    /// </summary>
+    public sealed class AnalysisJob : IDisposable
+    {
+        /// <summary>残り時間を推定し始める条件（今回解析した件数と経過秒数）。</summary>
+        private const int EstimateMinimumAnalyzedCount = 5;
+        private const double EstimateMinimumElapsedSeconds = 30;
+
+        private readonly AnalysisJobState _state;
+        private readonly LocalCacheStore _cache;
+        private readonly AnalysisJobStateStore _stateStore;
+        private readonly Stopwatch _stopwatch = new Stopwatch();
+        private readonly List<OptimizationResult> _results = new List<OptimizationResult>();
+
+        private TextureAnalysisRun _currentRun;
+        private int _nextIndex;
+
+        /// <param name="stateStore">状態の保存先。null なら保存しない（テスト用）。</param>
+        public AnalysisJob(IReadOnlyList<string> guids, SearchSettings search, QualityProfile profile, LocalCacheStore cache, AnalysisJobStateStore stateStore)
+        {
+            _cache = cache ?? throw new ArgumentNullException(nameof(cache));
+            _stateStore = stateStore;
+            _state = new AnalysisJobState
+            {
+                jobId = Guid.NewGuid().ToString("N"),
+                status = AnalysisJobStatus.Running,
+                startedAtUtc = DateTime.UtcNow.ToString("o"),
+                search = Copy(search),
+                profile = Copy(profile),
+            };
+            _state.guids.AddRange(guids);
+            _stopwatch.Start();
+            if (_state.guids.Count == 0)
+            {
+                // 対象 0 件はすぐ完了（ゼロ除算しない）。
+                _state.status = AnalysisJobStatus.Completed;
+                _stopwatch.Stop();
+            }
+
+            SaveState();
+        }
+
+        /// <summary>保存した状態（キャンセル・中断したジョブ）から、同じ対象と設定で新しいジョブを作る。</summary>
+        public static AnalysisJob CreateResumed(AnalysisJobState state, LocalCacheStore cache, AnalysisJobStateStore stateStore)
+        {
+            return new AnalysisJob(state.guids, state.search, state.profile, cache, stateStore);
+        }
+
+        public AnalysisJobStatus Status => _state.status;
+
+        public string Reason => _state.reason;
+
+        public bool IsActive => Status == AnalysisJobStatus.Running || Status == AnalysisJobStatus.Cancelling;
+
+        public IReadOnlyList<string> Targets => _state.guids;
+
+        public IReadOnlyList<OptimizationResult> Results => _results;
+
+        public int TotalCount => _state.guids.Count;
+
+        public int ProcessedCount => _state.processedCount;
+
+        /// <summary>キャッシュだけで済んだ件数（インポート 0 回で判定できた件数）。</summary>
+        public int CachedCount => _state.cachedCount;
+
+        /// <summary>今回インポート・評価した件数。</summary>
+        public int AnalyzedCount => _state.analyzedCount;
+
+        public int SucceededCount => _state.succeededCount;
+
+        public int FailedCount => _state.failedCount;
+
+        /// <summary>評価対象外（NotApplicable）の件数。</summary>
+        public int SkippedCount => _state.skippedCount;
+
+        /// <summary>途中で止まった件数（キャンセル・中断時の処理中の 1 件、解析中に元画像が変わった件）。</summary>
+        public int InterruptedCount => _state.interruptedCount;
+
+        /// <summary>全体の進捗率（処理済み / 全対象）。後退しない。全対象 0 件なら 1。</summary>
+        public float Progress => TotalCount == 0 ? 1f : (float)ProcessedCount / TotalCount;
+
+        public TimeSpan Elapsed => _stopwatch.Elapsed;
+
+        /// <summary>処理中のテクスチャのパス（無ければ null）。</summary>
+        public string CurrentAssetPath => _currentRun?.Result.AssetPath;
+
+        /// <summary>処理中のテクスチャの用途（判定前は NotApplicable）。</summary>
+        public TextureUsage? CurrentUsage => _currentRun?.Result.Usage;
+
+        /// <summary>次に行う処理の名前（無ければ null）。</summary>
+        public string CurrentStage => _currentRun?.Stage;
+
+        /// <summary>最後に評価を始めた候補などの詳細（無ければ null）。</summary>
+        public AnalysisProgressInfo LastProgress { get; private set; }
+
+        /// <summary>保存用の状態（読み取り専用として扱うこと）。</summary>
+        public AnalysisJobState State => _state;
+
+        /// <summary>残り時間の推定（秒）。十分な実測が無ければ null（「計算中」と表示する）。</summary>
+        public double? EstimateRemainingSeconds()
+        {
+            bool hasSamples = AnalyzedCount >= EstimateMinimumAnalyzedCount && Elapsed.TotalSeconds >= EstimateMinimumElapsedSeconds;
+            if (!hasSamples || ProcessedCount == 0)
+            {
+                return null;
+            }
+
+            return Elapsed.TotalSeconds / ProcessedCount * (TotalCount - ProcessedCount);
+        }
+
+        /// <summary>予算の時間内でステップを進める（1 ステップがこれより長い場合は 1 ステップで戻る）。</summary>
+        public void Tick(double budgetMilliseconds)
+        {
+            if (Status == AnalysisJobStatus.Cancelling)
+            {
+                Stop(AnalysisJobStatus.Cancelled, "キャンセルされた（評価済みの候補は保存済み。Resume で続きから処理）");
+                return;
+            }
+
+            if (Status != AnalysisJobStatus.Running)
+            {
+                return;
+            }
+
+            Stopwatch tick = Stopwatch.StartNew();
+            do
+            {
+                StepOnce();
+            }
+            while (Status == AnalysisJobStatus.Running && tick.Elapsed.TotalMilliseconds < budgetMilliseconds);
+        }
+
+        /// <summary>キャンセルを要求する。次の <see cref="Tick"/>（次の安全な境界）で止まる。</summary>
+        public void RequestCancel()
+        {
+            if (Status == AnalysisJobStatus.Running)
+            {
+                _state.status = AnalysisJobStatus.Cancelling;
+            }
+        }
+
+        /// <summary>その場で中断する（domain reload・Play Mode・ビルド・終了の直前）。状態は Interrupted として保存する。</summary>
+        public void Interrupt(string reason)
+        {
+            if (IsActive)
+            {
+                Stop(AnalysisJobStatus.Interrupted, reason);
+            }
+        }
+
+        public void Dispose()
+        {
+            DisposeCurrentRun();
+        }
+
+        private void StepOnce()
+        {
+            if (_currentRun == null)
+            {
+                if (_nextIndex >= TotalCount)
+                {
+                    Finish();
+                    return;
+                }
+
+                _currentRun = TextureAnalyzer.CreateAnalysisRun(_state.guids[_nextIndex], CreateSettings(), CancellationToken.None);
+            }
+
+            if (!_currentRun.Step())
+            {
+                return;
+            }
+
+            Record(_currentRun.Result);
+            DisposeCurrentRun();
+            _nextIndex++;
+            if (_nextIndex >= TotalCount)
+            {
+                Finish();
+                return;
+            }
+
+            SaveState();
+        }
+
+        private TextureAnalysisSettings CreateSettings()
+        {
+            TextureAnalysisSettings settings = new TextureAnalysisSettings
+            {
+                Cache = _cache,
+                Profile = Copy(_state.profile),
+                Search = Copy(_state.search),
+            };
+            settings.Progress = OnAnalysisProgress;
+            return settings;
+        }
+
+        private void OnAnalysisProgress(AnalysisProgressInfo info)
+        {
+            LastProgress = info;
+        }
+
+        private void Record(OptimizationResult result)
+        {
+            _results.Add(result);
+            _state.processedCount++;
+            switch (result.Status)
+            {
+                case OptimizationStatus.NotApplicable:
+                    _state.skippedCount++;
+                    return;
+                case OptimizationStatus.Failed:
+                    _state.failedCount++;
+                    break;
+                case OptimizationStatus.NotAnalyzed:
+                case OptimizationStatus.Cancelled:
+                    _state.interruptedCount++;
+                    break;
+                default:
+                    _state.succeededCount++;
+                    break;
+            }
+
+            // 判定まで済んだ件を、キャッシュだけで済んだもの（インポート 0 回）と今回解析したものに分ける。
+            bool isJudged = result.Status != OptimizationStatus.Failed && result.Status != OptimizationStatus.NotAnalyzed;
+            if (!isJudged || result.Status == OptimizationStatus.Cancelled)
+            {
+                return;
+            }
+
+            if (result.Counters.ImportCount == 0)
+            {
+                _state.cachedCount++;
+            }
+            else
+            {
+                _state.analyzedCount++;
+            }
+        }
+
+        private void Finish()
+        {
+            _stopwatch.Stop();
+            _state.status = AnalysisJobStatus.Completed;
+            _state.reason = FailedCount > 0 ? $"完了（失敗 {FailedCount} 件を含む）" : "完了";
+            SaveState();
+        }
+
+        private void Stop(AnalysisJobStatus status, string reason)
+        {
+            string interruptedPath = CurrentAssetPath;
+            if (_currentRun != null)
+            {
+                // 処理中の 1 件は処理済みに数えない（再開時にもう一度処理する）。
+                _state.interruptedCount++;
+                DisposeCurrentRun();
+            }
+
+            _stopwatch.Stop();
+            _state.status = status;
+            _state.reason = interruptedPath != null ? $"{reason}（処理中だった素材: {interruptedPath}）" : reason;
+            SaveState();
+        }
+
+        private void DisposeCurrentRun()
+        {
+            if (_currentRun == null)
+            {
+                return;
+            }
+
+            TextureAnalysisRun run = _currentRun;
+            _currentRun = null;
+            run.Dispose();
+        }
+
+        private void SaveState()
+        {
+            _stateStore?.Save(_state);
+        }
+
+        private static SearchSettings Copy(SearchSettings source)
+        {
+            SearchSettings copy = source ?? new SearchSettings();
+            return new SearchSettings { Mode = copy.Mode, FastestPassing = copy.FastestPassing, CompareAll = copy.CompareAll };
+        }
+
+        private static QualityProfile Copy(QualityProfile source)
+        {
+            QualityProfile profile = source ?? QualityProfile.CreateStrict();
+            return UnityEngine.JsonUtility.FromJson<QualityProfile>(UnityEngine.JsonUtility.ToJson(profile));
+        }
+    }
+}

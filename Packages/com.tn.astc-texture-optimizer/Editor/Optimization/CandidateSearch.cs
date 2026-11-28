@@ -91,10 +91,31 @@ namespace AstcTextureOptimizer.Editor
             SearchSettings settings,
             CancellationToken cancellationToken)
         {
+            foreach (CandidateRecord _ in SearchSteps(result, evaluator, policy, profile, settings, cancellationToken))
+            {
+            }
+        }
+
+        /// <summary>
+        /// ステップ実行用の探索。候補を 1 つ評価するたびにその記録を返す（解析ジョブが候補ごとに Editor へ制御を返すため）。
+        /// 最後まで列挙すると <see cref="Search"/> と同じ結果になる。途中で列挙をやめた場合、result は未確定のまま。
+        /// </summary>
+        public static IEnumerable<CandidateRecord> SearchSteps(
+            OptimizationResult result,
+            ICandidateEvaluator evaluator,
+            IQualityPolicy policy,
+            QualityProfile profile,
+            SearchSettings settings,
+            CancellationToken cancellationToken)
+        {
             if (settings.CompareAll)
             {
-                CompareAllCandidates(result, evaluator, policy, profile, settings, cancellationToken);
-                return;
+                foreach (CandidateRecord record in CompareAllSteps(result, evaluator, policy, profile, settings, cancellationToken))
+                {
+                    yield return record;
+                }
+
+                yield break;
             }
 
             CandidateMetrics baseline = result.BaselineMetrics;
@@ -103,7 +124,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 result.Status = OptimizationStatus.ReviewRequired;
                 result.Reason = "現行の画質を判定できない: " + string.Join(" / ", baselineVerdict.Reasons);
-                return;
+                yield break;
             }
 
             if (baselineVerdict.Outcome == PolicyOutcome.Fail)
@@ -112,7 +133,7 @@ namespace AstcTextureOptimizer.Editor
                 result.Status = OptimizationStatus.KeepCurrent;
                 result.Reason = "現行が絶対閾値を満たしていないため現行設定を維持";
                 result.Warnings.AddRange(baselineVerdict.Reasons);
-                return;
+                yield break;
             }
 
             List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
@@ -147,7 +168,7 @@ namespace AstcTextureOptimizer.Editor
                     if (cancellationToken.IsCancellationRequested)
                     {
                         MarkCancelled(result, groups, candidate);
-                        return;
+                        yield break;
                     }
 
                     if (settings.FastestPassing && passing.Count > 0)
@@ -158,6 +179,7 @@ namespace AstcTextureOptimizer.Editor
 
                     CandidateRecord record = EvaluateCandidate(evaluator, policy, profile, baseline, candidate, bytes, cancellationToken);
                     result.Candidates.Add(record);
+                    yield return record;
                     if (record.Outcome == CandidateOutcome.Passed)
                     {
                         passing.Add(record);
@@ -203,7 +225,7 @@ namespace AstcTextureOptimizer.Editor
 
             if (isFound)
             {
-                return;
+                yield break;
             }
 
             if (hasMissing)
@@ -211,14 +233,14 @@ namespace AstcTextureOptimizer.Editor
                 // 未評価の候補が合格する可能性があるため、現行維持とは判断しない。
                 result.Status = OptimizationStatus.NotAnalyzed;
                 result.Reason = "合格候補がなく、測定値の無い（未評価の）候補がある。Analyze で不足分を評価する必要がある";
-                return;
+                yield break;
             }
 
             if (hasUndeterminable)
             {
                 result.Status = OptimizationStatus.ReviewRequired;
                 result.Reason = "合格候補がなく、判定不能の候補がある";
-                return;
+                yield break;
             }
 
             result.Status = OptimizationStatus.KeepCurrent;
@@ -229,7 +251,7 @@ namespace AstcTextureOptimizer.Editor
         /// Compare: 全候補を容量の昇順に評価して記録する。推奨はせず、現行より小さい合格候補のうち最小容量・最高品質のものを
         /// 参考として ReferenceRecommendation に入れる。現行が基準未満でも評価し、その旨を警告に残す。
         /// </summary>
-        private static void CompareAllCandidates(
+        private static IEnumerable<CandidateRecord> CompareAllSteps(
             OptimizationResult result,
             ICandidateEvaluator evaluator,
             IQualityPolicy policy,
@@ -262,11 +284,12 @@ namespace AstcTextureOptimizer.Editor
                     if (cancellationToken.IsCancellationRequested)
                     {
                         MarkCancelled(result, groups, candidate);
-                        return;
+                        yield break;
                     }
 
                     CandidateRecord record = EvaluateCandidate(evaluator, policy, profile, baseline, candidate, group.Key, cancellationToken);
                     result.Candidates.Add(record);
+                    yield return record;
                     if (record.Outcome == CandidateOutcome.Passed)
                     {
                         passing.Add(record);
@@ -314,6 +337,11 @@ namespace AstcTextureOptimizer.Editor
             }
             catch (OperationCanceledException)
             {
+                throw;
+            }
+            catch (SourceChangedException)
+            {
+                // 候補の失敗ではなく、テクスチャ全体を未解析にする（古い指紋で保存しない）。
                 throw;
             }
             catch (Exception exception)

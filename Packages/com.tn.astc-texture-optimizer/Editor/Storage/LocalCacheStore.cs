@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Text;
 using UnityEngine;
 
 namespace AstcTextureOptimizer.Editor
@@ -31,10 +30,8 @@ namespace AstcTextureOptimizer.Editor
         public const string DefaultRelativeRoot = "Library/ASTCTextureOptimizer/Cache";
 
         private const string FileExtension = ".json";
-        private const string TemporaryExtension = ".tmp";
         private const int GuidLength = 32;
 
-        private static readonly Encoding Utf8WithoutBom = new UTF8Encoding(false);
 
         public LocalCacheStore()
             : this(GetDefaultRootDirectory())
@@ -103,7 +100,7 @@ namespace AstcTextureOptimizer.Editor
             CacheFile loaded;
             try
             {
-                loaded = JsonUtility.FromJson<CacheFile>(File.ReadAllText(path, Utf8WithoutBom));
+                loaded = JsonUtility.FromJson<CacheFile>(File.ReadAllText(path, AtomicFile.Utf8WithoutBom));
             }
             catch (Exception exception) when (exception is ArgumentException || exception is IOException || exception is UnauthorizedAccessException)
             {
@@ -138,34 +135,8 @@ namespace AstcTextureOptimizer.Editor
                 throw new ArgumentNullException(nameof(file));
             }
 
-            string path = GetFilePath(file.guid);
-            Directory.CreateDirectory(Path.GetDirectoryName(path));
-
             file.schemaVersion = CacheFile.CurrentSchemaVersion;
-            string temporaryPath = path + "." + Guid.NewGuid().ToString("N") + TemporaryExtension;
-            try
-            {
-                File.WriteAllText(temporaryPath, JsonUtility.ToJson(file), Utf8WithoutBom);
-                ReplaceFile(temporaryPath, path);
-            }
-            finally
-            {
-                if (File.Exists(temporaryPath))
-                {
-                    File.Delete(temporaryPath);
-                }
-            }
-        }
-
-        private static void ReplaceFile(string temporaryPath, string path)
-        {
-            if (File.Exists(path))
-            {
-                File.Replace(temporaryPath, path, null);
-                return;
-            }
-
-            File.Move(temporaryPath, path);
+            AtomicFile.WriteAllText(GetFilePath(file.guid), JsonUtility.ToJson(file));
         }
 
         private static bool IsWellFormed(CacheFile file, string guid)

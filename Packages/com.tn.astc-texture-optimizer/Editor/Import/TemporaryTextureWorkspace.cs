@@ -94,7 +94,40 @@ namespace AstcTextureOptimizer.Editor
             }
 
             AssetDatabase.DeleteAsset(SessionFolder);
+            DeleteRootIfEmpty();
+        }
 
+        /// <summary>
+        /// 古いセッションの清掃（起動時・domain reload 後に呼ぶ。仕様第10.5節）。その時点では作業領域の C# オブジェクトが
+        /// すべて失われているので、残っているセッションは使われていない。所有マーカーがあり、内容がフォルダ名と一致する
+        /// フォルダだけを削除し、マーカーの無いフォルダやファイルは削除しない。戻り値は削除したフォルダ数。
+        /// </summary>
+        public static int CleanupStaleSessions()
+        {
+            string rootFullPath = ToFullPath(TextureTargetScope.ToolTemporaryRoot);
+            if (!Directory.Exists(rootFullPath))
+            {
+                return 0;
+            }
+
+            int deletedCount = 0;
+            foreach (string directory in Directory.GetDirectories(rootFullPath))
+            {
+                string sessionId = Path.GetFileName(directory);
+                string markerPath = Path.Combine(directory, OwnerMarkerFileName);
+                bool isOwned = File.Exists(markerPath) && File.ReadAllText(markerPath) == sessionId;
+                if (isOwned && AssetDatabase.DeleteAsset($"{TextureTargetScope.ToolTemporaryRoot}/{sessionId}"))
+                {
+                    deletedCount++;
+                }
+            }
+
+            DeleteRootIfEmpty();
+            return deletedCount;
+        }
+
+        private static void DeleteRootIfEmpty()
+        {
             string rootFullPath = ToFullPath(TextureTargetScope.ToolTemporaryRoot);
             bool isRootEmpty = Directory.Exists(rootFullPath) && Directory.GetFileSystemEntries(rootFullPath).Length == 0;
             if (isRootEmpty)

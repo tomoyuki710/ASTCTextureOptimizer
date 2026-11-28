@@ -64,5 +64,46 @@ namespace AstcTextureOptimizer.Editor
         {
             return new QualityProfile();
         }
+
+        /// <summary>
+        /// Strict より緩い暫定値（未校正。2026-11-28 にユーザーが選んだ値）。
+        /// 実画像 12 枚（現行はすべて Unity 既定の 6x6/Normal）で、6x6 → 8x8 の低下（全 mip の最悪で SSIM 低下 0.02〜0.10）の
+        /// うち小さめのものが合格する範囲。保存済みの測定値で再判定すると 5/12 件が推奨になった（FloorTiles・PineBark・Rock・
+        /// WoodPlanks → 8x8、Plaster → 12x12）。色の閾値は全 mip（短辺 8 以上）の最悪値に適用される。
+        /// </summary>
+        public static QualityProfile CreateStandard()
+        {
+            return new QualityProfile
+            {
+                ProfileId = "Standard",
+                ColorSsimMin = 0.88,
+                ColorMeanDeltaEMax = 3.5,
+                ColorP99DeltaEMax = 12.0,
+                ColorTileSsimMin = 0.85,
+                ColorSsimDropMax = 0.08,
+                ColorP99IncreaseMax = 3.0,
+                AlphaMaeMax = 0.02,
+                AlphaP99Max = 0.1,
+                AlphaP99IncreaseMax = 0.03,
+                AlphaMismatchRateMax = 0.01,
+                AlphaAreaDifferenceMaxPp = 1.0,
+                SmallMipMeanDeltaEIncreaseMax = 1.0,
+            };
+        }
+
+        public static QualityProfile Create(QualityProfileKind kind)
+        {
+            return kind == QualityProfileKind.Strict ? CreateStrict() : CreateStandard();
+        }
+    }
+
+    /// <summary>ウィンドウで選べる閾値の組。</summary>
+    public enum QualityProfileKind
+    {
+        /// <summary>Strict より緩い暫定値（既定）。</summary>
+        Standard,
+
+        /// <summary>仕様第6.7節の暫定 Strict。</summary>
+        Strict,
     }
 }

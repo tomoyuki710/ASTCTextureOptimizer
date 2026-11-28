@@ -12,6 +12,8 @@ namespace AstcTextureOptimizer.Editor
         private const float PaneGap = 2f;
         private const float ScrollbarSize = 14f;
 
+        private static GUIStyle _labelStyle;
+
         /// <summary>直前に描画したペイン（物理ピクセル）の大きさ。ボタン操作での倍率変更に使う。</summary>
         public Vector2 LastPaneSizeInPixels { get; private set; } = new Vector2(1f, 1f);
 
@@ -70,11 +72,32 @@ namespace AstcTextureOptimizer.Editor
                 GUI.EndClip();
             }
 
+            // 寸法の計算と描画に同じスタイルを使い、高さは 1 行分を確保する（日本語の文字が枠からはみ出さないように）。
             GUIContent content = new GUIContent(label);
-            Vector2 size = EditorStyles.miniLabel.CalcSize(content);
-            Rect labelRect = new Rect(pane.x + 4f, pane.y + 4f, size.x + 8f, size.y + 2f);
+            GUIStyle style = LabelStyle;
+            Vector2 size = style.CalcSize(content);
+            float height = Mathf.Max(size.y, EditorGUIUtility.singleLineHeight);
+            Rect labelRect = new Rect(pane.x + 4f, pane.y + 4f, size.x + 8f, height + 2f);
             EditorGUI.DrawRect(labelRect, new Color(0f, 0f, 0f, 0.6f));
-            GUI.Label(new Rect(labelRect.x + 4f, labelRect.y + 1f, size.x, size.y), content, EditorStyles.whiteMiniLabel);
+            GUI.Label(new Rect(labelRect.x + 4f, labelRect.y + 1f, size.x, height), content, style);
+        }
+
+        private static GUIStyle LabelStyle
+        {
+            get
+            {
+                if (_labelStyle == null)
+                {
+                    _labelStyle = new GUIStyle(EditorStyles.whiteLabel)
+                    {
+                        alignment = TextAnchor.MiddleLeft,
+                        padding = new RectOffset(0, 0, 0, 0),
+                        margin = new RectOffset(0, 0, 0, 0),
+                    };
+                }
+
+                return _labelStyle;
+            }
         }
 
         private static bool DrawScrollbars(Rect area, Rect content, Vector2 paneSize, int textureWidth, int textureHeight, TextureComparisonViewportState state)

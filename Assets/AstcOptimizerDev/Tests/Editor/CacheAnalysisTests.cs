@@ -210,6 +210,87 @@ namespace AstcOptimizerDev.Tests
             return profile;
         }
 
+        [Test]
+        public void StepRun_MatchesAnalyze_AndYieldsPerStage()
+        {
+            string syncGuid = CopyTexture("Sync");
+            string stepGuid = CopyTexture("Stepped");
+            TextureAnalysisSettings settings = CreateCompareSettings();
+            OptimizationResult expected = TextureAnalyzer.Analyze(syncGuid, settings, CancellationToken.None);
+
+            int steps = 0;
+            OptimizationResult actual;
+            using (TextureAnalysisRun run = TextureAnalyzer.CreateAnalysisRun(stepGuid, CreateCompareSettings(), CancellationToken.None))
+            {
+                while (!run.Step())
+                {
+                    steps++;
+                    Assert.IsNotNull(run.Stage);
+                }
+
+                actual = run.Result;
+            }
+
+            // 現行・参照・候補ごとに制御を返すので、候補数より多くのステップに分かれる。
+            Assert.Greater(steps, actual.Counters.CandidateImportCount);
+            AssertSameJudgement(expected, actual);
+        }
+
+        [Test]
+        public void DisposeMidRun_RemovesWorkspace_AndKeepsEvaluatedCandidates()
+        {
+            string guid = CopyTexture("Interrupted");
+            int evaluatedBeforeStop;
+            using (TextureAnalysisRun run = TextureAnalyzer.CreateAnalysisRun(guid, CreateCompareSettings(), CancellationToken.None))
+            {
+                while (run.Result.Counters.CandidateImportCount < 2)
+                {
+                    Assert.IsFalse(run.Step(), "候補を 2 つ評価する前に終わらないこと。");
+                }
+
+                evaluatedBeforeStop = run.Result.Counters.CandidateImportCount;
+                run.Dispose();
+                Assert.AreEqual(OptimizationStatus.Cancelled, run.Result.Status);
+                Assert.IsTrue(run.IsFinished);
+            }
+
+            Assert.IsFalse(AssetDatabase.IsValidFolder(TextureTargetScope.ToolTemporaryRoot), "中断しても作業領域が残らないこと。");
+
+            OptimizationResult resumed = TextureAnalyzer.Analyze(guid, CreateCompareSettings(), CancellationToken.None);
+            Assert.AreEqual(OptimizationStatus.Compared, resumed.Status, resumed.Reason);
+            Assert.AreEqual(evaluatedBeforeStop, resumed.Counters.CandidateCacheHitCount, "中断前に評価した候補は保存済みから返す。");
+            Assert.AreEqual(resumed.Candidates.Count - evaluatedBeforeStop, resumed.Counters.CandidateImportCount, "残りの候補だけを評価する。");
+        }
+
+        [Test]
+        public void SourceChangedDuringRun_IsNotAnalyzed_AndNothingIsSaved()
+        {
+            string guid = CopyTexture("ChangedDuringRun");
+            OptimizationResult result;
+            using (TextureAnalysisRun run = TextureAnalyzer.CreateAnalysisRun(guid, CreateSettings(CreateLooseProfile()), CancellationToken.None))
+            {
+                // 最初のステップで入力指紋を計算し、次のステップで作業コピーを作る。その間に元画像を書き換える。
+                Assert.IsFalse(run.Step());
+                ModifyImage(AssetDatabase.GUIDToAssetPath(guid));
+                result = run.RunToEnd();
+            }
+
+            Assert.AreEqual(OptimizationStatus.NotAnalyzed, result.Status, result.Reason);
+            StringAssert.Contains("解析中に元画像が変わった", result.Reason);
+            Assert.IsFalse(File.Exists(_store.GetFilePath(guid)), "古い指紋で何も保存しないこと。");
+            Assert.IsFalse(AssetDatabase.IsValidFolder(TextureTargetScope.ToolTemporaryRoot), "作業領域が残らないこと。");
+
+            // 改めて解析すれば新しい内容で評価できる。
+            AssertAnalyzed(Analyze(guid));
+        }
+
+        private TextureAnalysisSettings CreateCompareSettings()
+        {
+            TextureAnalysisSettings settings = CreateSettings();
+            settings.Search.CompareAll = true;
+            return settings;
+        }
+
         private TextureAnalysisSettings CreateSettings(QualityProfile profile = null)
         {
             return new TextureAnalysisSettings { Cache = _store, Profile = profile ?? QualityProfile.CreateStrict() };

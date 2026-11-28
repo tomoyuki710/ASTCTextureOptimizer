@@ -1,23 +1,32 @@
+using System;
 using System.Collections.Generic;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using UnityEditor;
 using UnityEngine;
 
 namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
-    /// Optimizer ウィンドウ（Phase 3a の最小版）。Project ウィンドウで選択した素材だけを解析し、結果と比較ビューを表示する。
-    /// ウィンドウを開いただけでは解析・インポートしない。結果はメモリ内のみ（永続キャッシュは Phase 3b）。
+    /// Optimizer ウィンドウ（Phase 3b-2 の最小版）。Project ウィンドウで選択した素材を解析ジョブで解析し、
+    /// 進捗・結果・比較ビューを表示する。ウィンドウを開いただけでは解析・インポートしない。
+    /// 解析ジョブは <see cref="AnalysisJobRunner"/> が持つので、ウィンドウを閉じても続き、開き直すと同じジョブを表示する。
+    /// 結果はメモリ内のみ（domain reload 後は Resume で、処理 0 回で表示し直せる）。
     /// </summary>
     public sealed class AstcOptimizerWindow : EditorWindow
     {
         private const double BytesPerMiB = 1048576.0;
+        private const string TimeFormat = @"hh\:mm\:ss";
+        private const float DefaultWidth = 1100f;
+        private const float DefaultHeight = 600f;
+        private const float MinimumWidth = 560f;
 
-        private readonly List<OptimizationResult> _results = new List<OptimizationResult>();
+        private static readonly IReadOnlyList<OptimizationResult> NoResults = Array.Empty<OptimizationResult>();
+
         private AndroidEnvironmentReport _environment;
+        private AnalysisJobState _lastState;
         private SearchMode _mode = SearchMode.Best;
+        private QualityProfileKind _profile = QualityProfileKind.Standard;
         private bool _isCompare;
         private List<string> _excluded = new List<string>();
         private string _message;
@@ -26,23 +35,124 @@ namespace AstcTextureOptimizer.Editor
         [MenuItem("Tools/ASTC Texture Optimizer")]
         private static void InspectorOpen()
         {
-            GetWindow<AstcOptimizerWindow>(false, "ASTC Optimizer", true);
+            bool isFirstOpen = !HasOpenInstances<AstcOptimizerWindow>();
+            AstcOptimizerWindow window = GetWindow<AstcOptimizerWindow>(false, "ASTC Optimizer", true);
+            window.minSize = new Vector2(MinimumWidth, 300f);
+
+            // 新しく開くときだけ、結果の 1 行が収まる幅にする（ユーザーが変えた大きさや、ドッキング後は変えない）。
+            bool isNarrow = window.position.width < DefaultWidth;
+            if (isFirstOpen && isNarrow && !window.docked)
+            {
+                Rect position = window.position;
+                window.position = new Rect(position.x, position.y, DefaultWidth, Mathf.Max(position.height, DefaultHeight));
+            }
         }
 
         private void OnEnable()
         {
             // 設定の読み取りだけ（圧縮・インポートはしない）。
             _environment = AndroidEnvironmentValidator.Validate();
+            _lastState = AnalysisJobRunner.LoadLastState();
+            AnalysisJobRunner.Changed += OnJobChanged;
         }
+
+        private void OnDisable()
+        {
+            AnalysisJobRunner.Changed -= OnJobChanged;
+        }
+
+        private static IReadOnlyList<OptimizationResult> Results => AnalysisJobRunner.Current?.Results ?? NoResults;
 
         private void OnGUI()
         {
             EditorGUILayout.LabelField("ASTC Texture Optimizer", EditorStyles.boldLabel);
+            DrawJob();
             EditorGUILayout.LabelField("対象: Selected Assets（Assets/ only。Packages/・Library/ は対象外）");
             DrawEnvironment();
             DrawSettings();
             DrawSummary();
             DrawResults();
+        }
+
+        private void OnJobChanged()
+        {
+            if (!AnalysisJobRunner.IsRunning)
+            {
+                _lastState = AnalysisJobRunner.LoadLastState();
+            }
+
+            Repaint();
+        }
+
+        private void DrawJob()
+        {
+            AnalysisJob job = AnalysisJobRunner.Current;
+            if (job != null && job.IsActive)
+            {
+                DrawActiveJob(job);
+                return;
+            }
+
+            if (_lastState == null || !_lastState.CanResume)
+            {
+                return;
+            }
+
+            string kind = _lastState.status == AnalysisJobStatus.Cancelled ? "キャンセル" : "中断";
+            EditorGUILayout.HelpBox(
+                $"前回の解析は{kind}されています: {_lastState.reason}\n"
+                + $"処理済み {_lastState.processedCount} / {_lastState.guids.Count} 件。Resume で、評価済みの候補を再利用して続きを処理します。",
+                MessageType.Warning);
+            using (new EditorGUI.DisabledScope(!CanAnalyze()))
+            {
+                if (GUILayout.Button("Resume（続きから解析）"))
+                {
+                    OnResumeClicked();
+                }
+            }
+        }
+
+        private void DrawActiveJob(AnalysisJob job)
+        {
+            Rect bar = GUILayoutUtility.GetRect(18f, 18f, "TextField");
+            EditorGUI.ProgressBar(bar, job.Progress, $"解析中 {job.Progress * 100f:0}%（{job.ProcessedCount} / {job.TotalCount} 件を処理済み）");
+            EditorGUILayout.LabelField(
+                $"キャッシュ再利用 {job.CachedCount} / 今回解析 {job.AnalyzedCount} / 失敗 {job.FailedCount} / スキップ {job.SkippedCount} / 中断 {job.InterruptedCount}",
+                EditorStyles.miniLabel);
+
+            string path = job.CurrentAssetPath ?? "-";
+            string usage = job.CurrentUsage.HasValue && job.CurrentUsage.Value != TextureUsage.NotApplicable ? job.CurrentUsage.Value.ToString() : "判定前";
+            EditorGUILayout.LabelField(new GUIContent($"現在: {path}（{usage}）", path), EditorStyles.miniLabel);
+            EditorGUILayout.LabelField($"処理: {job.CurrentStage ?? "-"}{DescribeCandidate(job)}", EditorStyles.miniLabel);
+
+            double? remaining = job.EstimateRemainingSeconds();
+            string eta = remaining.HasValue ? "推定 " + TimeSpan.FromSeconds(remaining.Value).ToString(TimeFormat) : "計算中";
+            EditorGUILayout.LabelField($"経過 {job.Elapsed.ToString(TimeFormat)} / 残り {eta}", EditorStyles.miniLabel);
+
+            if (job.Status == AnalysisJobStatus.Cancelling)
+            {
+                EditorGUILayout.HelpBox("キャンセル待機中（現在の処理の終了待ち）", MessageType.Info);
+                return;
+            }
+
+            if (GUILayout.Button("Cancel"))
+            {
+                OnCancelClicked();
+            }
+        }
+
+        /// <summary>処理中のテクスチャで最後に評価を始めた候補（評価数 / 上限）。</summary>
+        private static string DescribeCandidate(AnalysisJob job)
+        {
+            AnalysisProgressInfo info = job.LastProgress;
+            bool isCurrent = info != null && info.Candidate != null && info.AssetPath == job.CurrentAssetPath;
+            return isCurrent ? $" / 候補 {info.Candidate}（{info.CandidateIndex} / 上限 {info.CandidateLimit}）" : string.Empty;
+        }
+
+        private bool CanAnalyze()
+        {
+            bool isEnvironmentReady = _environment != null && _environment.CanAnalyze;
+            return isEnvironmentReady && !AnalysisJobRunner.IsRunning;
         }
 
         private void DrawEnvironment()
@@ -71,9 +181,11 @@ namespace AstcTextureOptimizer.Editor
             _mode = (SearchMode)EditorGUILayout.EnumPopup("Quality", _mode);
             _isCompare = EditorGUILayout.ToggleLeft("Compare（全候補を評価・推奨しない）", _isCompare);
             EditorGUILayout.EndHorizontal();
-            EditorGUILayout.LabelField("Quality Profile: Strict（暫定値。仕様第6.7節）", EditorStyles.miniLabel);
+            _profile = (QualityProfileKind)EditorGUILayout.EnumPopup("Quality Profile", _profile);
+            string profileNote = _profile == QualityProfileKind.Strict ? "暫定 Strict（仕様第6.7節）" : "Strict より緩い暫定値（未校正）";
+            EditorGUILayout.LabelField(profileNote, EditorStyles.miniLabel);
 
-            using (new EditorGUI.DisabledScope(_environment == null || !_environment.CanAnalyze))
+            using (new EditorGUI.DisabledScope(!CanAnalyze()))
             {
                 if (GUILayout.Button("選択した素材を解析"))
                 {
@@ -94,18 +206,18 @@ namespace AstcTextureOptimizer.Editor
 
         private void DrawSummary()
         {
-            if (_results.Count == 0)
+            if (Results.Count == 0)
             {
                 return;
             }
 
-            int recommended = _results.Count(result => result.Status == OptimizationStatus.Recommend);
-            long currentBytes = _results.Where(result => result.Status == OptimizationStatus.Recommend).Sum(result => result.CurrentBytes);
-            long savedBytes = _results.Sum(result => result.SavedBytes);
-            int notApplicable = _results.Count(result => result.Status == OptimizationStatus.NotApplicable);
-            int review = _results.Count(result => result.Status == OptimizationStatus.ReviewRequired);
+            int recommended = Results.Count(result => result.Status == OptimizationStatus.Recommend);
+            long currentBytes = Results.Where(result => result.Status == OptimizationStatus.Recommend).Sum(result => result.CurrentBytes);
+            long savedBytes = Results.Sum(result => result.SavedBytes);
+            int notApplicable = Results.Count(result => result.Status == OptimizationStatus.NotApplicable);
+            int review = Results.Count(result => result.Status == OptimizationStatus.ReviewRequired);
             EditorGUILayout.LabelField(
-                $"解析 {_results.Count} 件 / 推奨 {recommended} / 要確認 {review} / 対象外 {notApplicable} / "
+                $"解析 {Results.Count} 件 / 推奨 {recommended} / 要確認 {review} / 対象外 {notApplicable} / "
                 + $"推定 GPU テクスチャペイロード（全 mip 常駐時）の削減: {savedBytes / BytesPerMiB:0.###} MiB（推奨対象の現行 {currentBytes / BytesPerMiB:0.###} MiB）",
                 EditorStyles.miniLabel);
         }
@@ -113,7 +225,7 @@ namespace AstcTextureOptimizer.Editor
         private void DrawResults()
         {
             _scroll = EditorGUILayout.BeginScrollView(_scroll);
-            foreach (OptimizationResult result in _results)
+            foreach (OptimizationResult result in Results)
             {
                 EditorGUILayout.BeginHorizontal();
                 bool canCompare = result.Width > 0 && result.Status != OptimizationStatus.NotApplicable;
@@ -147,6 +259,12 @@ namespace AstcTextureOptimizer.Editor
         private void OnRecheckClicked()
         {
             _environment = AndroidEnvironmentValidator.Validate();
+
+            // 問題が無いと表示が変わらず、押したことが分からないため、結果を必ず表示する。
+            string time = DateTime.Now.ToString("HH:mm:ss");
+            _message = _environment.CanAnalyze
+                ? $"環境を再確認しました（{time}）: 問題ありません。Project ウィンドウで素材かフォルダを選択して「選択した素材を解析」を押してください。"
+                : $"環境を再確認しました（{time}）: 問題が {_environment.Problems.Count} 件あります（上の赤い表示を参照）。";
         }
 
         private void OnAnalyzeClicked()
@@ -159,60 +277,40 @@ namespace AstcTextureOptimizer.Editor
             OpenComparison(result);
         }
 
+        private void OnCancelClicked()
+        {
+            AnalysisJobRunner.RequestCancel();
+        }
+
+        private void OnResumeClicked()
+        {
+            ResumeJob();
+        }
+
+        /// <summary>選択した素材を対象に解析ジョブを始める（対象は開始時点で固定する）。</summary>
         private void AnalyzeSelection()
         {
             CollectedTargets targets = TextureSelectionCollector.FromSelection(Selection.assetGUIDs);
             _excluded = targets.Excluded;
-            _results.Clear();
             if (targets.Guids.Count == 0)
             {
                 _message = "解析対象が 0 件です（Assets/ 配下のテクスチャまたはフォルダを Project ウィンドウで選択してください）。";
                 return;
             }
 
-            using (CancellationTokenSource cancellation = new CancellationTokenSource())
-            {
-                try
-                {
-                    LocalCacheStore cache = new LocalCacheStore();
-                    for (int i = 0; i < targets.Guids.Count; i++)
-                    {
-                        int index = i;
-                        TextureAnalysisSettings settings = new TextureAnalysisSettings { Cache = cache };
-                        settings.Search.Mode = _mode;
-                        settings.Search.CompareAll = _isCompare;
-                        settings.Progress = info => ShowProgress(info, index, targets.Guids.Count, cancellation);
-                        _results.Add(TextureAnalyzer.Analyze(targets.Guids[i], settings, cancellation.Token));
-                        if (cancellation.IsCancellationRequested)
-                        {
-                            break;
-                        }
-                    }
-                }
-                finally
-                {
-                    EditorUtility.ClearProgressBar();
-                }
-
-                _message = cancellation.IsCancellationRequested
-                    ? $"キャンセルしました（{_results.Count} / {targets.Guids.Count} 件まで処理、最後の 1 件は中断）。"
-                    : $"{_results.Count} 件を解析しました（設定は変更していません）。";
-            }
+            SearchSettings search = new SearchSettings { Mode = _mode, CompareAll = _isCompare };
+            bool isStarted = AnalysisJobRunner.TryStart(targets.Guids, search, QualityProfile.Create(_profile));
+            _message = isStarted
+                ? $"{targets.Guids.Count} 件の解析を始めました（設定は変更しません。解析中も Editor を操作できます）。"
+                : "解析を始められません（実行中のジョブがある、または Play Mode 中）。";
         }
 
-        /// <summary>
-        /// 同期インポートの前に処理内容を表示する。キャンセルは次の候補の境界で反映される（インポート中は即時中断できない）。
-        /// </summary>
-        private static void ShowProgress(AnalysisProgressInfo info, int textureIndex, int textureCount, CancellationTokenSource cancellation)
+        private void ResumeJob()
         {
-            float candidateProgress = info.CandidateLimit > 0 ? (float)info.CandidateIndex / info.CandidateLimit : 0f;
-            float progress = (textureIndex + Mathf.Clamp01(candidateProgress)) / textureCount;
-            string candidate = info.Candidate != null ? $" {info.Candidate}（{info.CandidateIndex} / 上限 {info.CandidateLimit}）" : string.Empty;
-            string text = $"{textureIndex + 1} / {textureCount}: {info.AssetPath}\n{info.Stage}{candidate}";
-            if (EditorUtility.DisplayCancelableProgressBar("ASTC Texture Optimizer: 解析中", text, progress))
-            {
-                cancellation.Cancel();
-            }
+            bool isResumed = AnalysisJobRunner.TryResume();
+            _message = isResumed
+                ? "前回の解析を再開しました（評価済みの候補は再利用します）。"
+                : "再開できません（実行中のジョブがある、Play Mode 中、または再開できる状態がない）。";
         }
 
         private static void OpenComparison(OptimizationResult result)

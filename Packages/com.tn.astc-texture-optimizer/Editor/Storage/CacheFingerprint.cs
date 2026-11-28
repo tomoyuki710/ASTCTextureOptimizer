@@ -17,12 +17,13 @@ namespace AstcTextureOptimizer.Editor
     {
         public const int FingerprintVersion = 1;
 
-        public static string ComputeSourceFingerprint(string guid, string assetPath, TextureImporter importer, AndroidEnvironmentReport environment, MetricsParameters parameters)
+        /// <param name="fileSha256">元ファイルの SHA-256（<see cref="ComputeFileSha256"/> の結果）。解析中の変更検知にも使うため呼び出し側で計算する。</param>
+        public static string ComputeSourceFingerprint(string guid, string fileSha256, TextureImporter importer, AndroidEnvironmentReport environment, MetricsParameters parameters)
         {
             StringBuilder builder = new StringBuilder();
             builder.Append("fingerprint=").Append(FingerprintVersion).Append('\n');
             builder.Append("guid=").Append(guid).Append('\n');
-            builder.Append("file=").Append(ComputeFileSha256(assetPath)).Append('\n');
+            builder.Append("file=").Append(fileSha256).Append('\n');
             builder.Append("settings=").Append(ComputeSettingsSignature(importer)).Append('\n');
             builder.Append("environment=").Append(DescribeEnvironment(environment)).Append('\n');
             builder.Append("evaluator=").Append(MetricsParameters.EvaluatorVersion).Append('\n');

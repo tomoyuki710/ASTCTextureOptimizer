@@ -13,13 +13,14 @@ namespace AstcTextureOptimizer.Editor
     /// </summary>
     public sealed class TextureCacheSession
     {
-        private TextureCacheSession(LocalCacheStore store, CacheFile file, CacheSource source, CacheLoadStatus loadStatus, string currentSignature)
+        private TextureCacheSession(LocalCacheStore store, CacheFile file, CacheSource source, CacheLoadStatus loadStatus, string currentSignature, string sourceFileSha256)
         {
             Store = store;
             File = file;
             Source = source;
             LoadStatus = loadStatus;
             CurrentSignature = currentSignature;
+            SourceFileSha256 = sourceFileSha256;
         }
 
         public LocalCacheStore Store { get; }
@@ -33,6 +34,9 @@ namespace AstcTextureOptimizer.Editor
 
         public string CurrentSignature { get; }
 
+        /// <summary>入力指紋に使った元ファイルの SHA-256（作業コピーとの照合に使う）。</summary>
+        public string SourceFileSha256 { get; }
+
         public static TextureCacheSession Open(LocalCacheStore store, string guid, string assetPath, AndroidEnvironmentReport environment, MetricsParameters parameters)
         {
             TextureImporter importer = AssetImporter.GetAtPath(assetPath) as TextureImporter;
@@ -41,11 +45,12 @@ namespace AstcTextureOptimizer.Editor
                 throw new InvalidOperationException($"TextureImporter を取得できない: {assetPath}");
             }
 
-            string fingerprint = CacheFingerprint.ComputeSourceFingerprint(guid, assetPath, importer, environment, parameters);
+            string fileSha256 = CacheFingerprint.ComputeFileSha256(assetPath);
+            string fingerprint = CacheFingerprint.ComputeSourceFingerprint(guid, fileSha256, importer, environment, parameters);
             string currentSignature = CacheFingerprint.ComputeCurrentSignature(importer);
             CacheFile file = store.TryLoad(guid, out CacheFile loaded, out CacheLoadStatus status) ? loaded : CacheEntries.CreateFile(guid);
             CacheSource source = CacheEntries.GetOrAddSource(file, fingerprint);
-            return new TextureCacheSession(store, file, source, status, currentSignature);
+            return new TextureCacheSession(store, file, source, status, currentSignature, fileSha256);
         }
 
         /// <summary>
