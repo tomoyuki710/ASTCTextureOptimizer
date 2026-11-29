@@ -169,6 +169,7 @@ The images shown first depend on the result.
 | 5 | Diff | Shows the second and later images as colors that indicate the difference from A. |
 | 6 | Go to the worst area | Zooms in on the area where the last image (B for two images, C for three) differs most from the original image, and outlines it. |
 | 7 | Image information | The name, dimensions and size of each image, and the current zoom. |
+| 8 | Apply | Applies the format of that image to the Import settings ([Apply from the comparison window](#apply-from-the-comparison-window)). |
 
 Mouse operations are linked across all images.
 
@@ -226,7 +227,19 @@ Press "**Apply**" on a row.
 Pressing "**Apply all recommended (N, saves X MiB)**" shows a dialog with the number and the saving. Choose "Apply" to apply all "Recommended" rows not applied yet.
 
 - "Improve quality" rows are not included (apply them one by one with "Apply" on each row).
+- Textures already applied (including those where another format was applied in the comparison window) are not included. They are not overwritten.
 - A progress bar is shown while applying, and you can cancel it. Even if you cancel, the textures already applied can be reverted one by one.
+
+#### Apply from the comparison window
+
+At the right end of the image information rows (A, B, C) of the comparison window, an "**Apply**" button for that format is shown. Use it when you want to try and apply a format other than the recommended one, or apply an "Improve quality" format after checking it by eye.
+
+- It is not shown on the rows of the reference (uncompressed) and of the format that is the same as the current settings.
+- Pressing it shows a confirmation dialog with the format, the result ([Passed], [Rejected], [Not evaluated] and so on) and the change in texture memory. A warning is shown for formats that did not pass or have not been evaluated yet.
+- The row of the applied format shows "Applied" and "**Revert**". You can also apply another format with its "Apply" button. Reverting returns to the settings before the first apply.
+- Applying or reverting in the comparison window is reflected immediately in the list of the analysis window ("[Applied: format]" and "Revert").
+- Textures applied in the comparison window are not overwritten by "Apply all recommended".
+- Applying does not change the "Current" image of the comparison window or the results in the list; they stay as analyzed. To judge again with the current settings, analyze again.
 
 #### What applying changes
 

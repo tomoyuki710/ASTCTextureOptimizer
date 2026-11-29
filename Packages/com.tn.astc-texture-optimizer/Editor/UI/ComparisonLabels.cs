@@ -144,7 +144,7 @@ namespace AstcTextureOptimizer.Editor
                 .FirstOrDefault();
         }
 
-        private static string DescribeOutcome(CandidateRecord record)
+        public static string DescribeOutcome(CandidateRecord record)
         {
             if (record == null)
             {

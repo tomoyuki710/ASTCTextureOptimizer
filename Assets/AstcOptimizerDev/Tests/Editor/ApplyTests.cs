@@ -214,6 +214,113 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
+        public void ApplyCandidate_NonRecommendedFormat_IsApplied_AndRestored()
+        {
+            string path = CopyTexture("Color_NoMip_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            string metaBefore = File.ReadAllText(path + ".meta");
+            Dictionary<string, string> settingsBefore = ImporterSettingsComparer.Collect(Importer(path));
+            OptimizationResult result = Analyze(guid);
+            CompressionCandidate chosen = new CompressionCandidate(AstcBlockFormat.Astc5x5, CompressorQuality.Best);
+            Assert.AreNotEqual(chosen, result.Recommended, "前提: 推奨ではない形式を選ぶ");
+
+            ApplyReport applied = _applier.ApplyCandidate(result, chosen);
+
+            Assert.AreEqual(ApplyOutcome.Applied, applied.Outcome, applied.Message);
+            Assert.AreEqual(TextureImporterFormat.ASTC_5x5, Importer(path).GetPlatformTextureSettings(AndroidPlatform).format);
+            AssertOnlyAndroidFormatChanged(settingsBefore, ImporterSettingsComparer.Collect(Importer(path)));
+            Assert.AreEqual(ApplyOutcome.Restored, _applier.Restore(guid, false).Outcome);
+            Assert.AreEqual(metaBefore, File.ReadAllText(path + ".meta"), "元に戻すと .meta が一致する");
+        }
+
+        [Test]
+        public void ApplyCandidate_AfterApply_SameResult_CanApplyAnotherFormat()
+        {
+            string path = CopyTexture("Color_NoMip_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            string metaBefore = File.ReadAllText(path + ".meta");
+            OptimizationResult result = Analyze(guid);
+            Assert.AreEqual(ApplyOutcome.Applied, _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc5x5, CompressorQuality.Best)).Outcome);
+            Assert.IsTrue(_applier.Store.TryLoad(guid, out ApplyManifest first));
+
+            // 解析し直さずに（比較ウィンドウで別のペインの「適用」を押したのと同じ）、別の形式を適用する。
+            ApplyReport second = _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc8x8, CompressorQuality.Best));
+
+            Assert.AreEqual(ApplyOutcome.Applied, second.Outcome, "解析の後に変わったのがこのツールの適用だけなら、適用し直せる: " + second.Message);
+            Assert.AreEqual(TextureImporterFormat.ASTC_8x8, Importer(path).GetPlatformTextureSettings(AndroidPlatform).format);
+            Assert.IsTrue(_applier.Store.TryLoad(guid, out ApplyManifest manifest));
+            Assert.AreEqual(first.originalMetaSha256, manifest.originalMetaSha256, "最初の「適用前」を残す");
+            Assert.AreEqual(ApplyOutcome.Restored, _applier.Restore(guid, false).Outcome);
+            Assert.AreEqual(metaBefore, File.ReadAllText(path + ".meta"), "最初の状態に戻る");
+        }
+
+        [Test]
+        public void ApplyCandidate_AfterManualChange_IsNotApplied()
+        {
+            string path = CopyTexture("Color_NoMip_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            OptimizationResult result = Analyze(guid);
+            Assert.AreEqual(ApplyOutcome.Applied, _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc5x5, CompressorQuality.Best)).Outcome);
+
+            // 適用の後に、手で Android の形式を変えた。
+            TextureImporter importer = Importer(path);
+            TextureImporterPlatformSettings android = importer.GetPlatformTextureSettings(AndroidPlatform);
+            android.format = TextureImporterFormat.ASTC_10x10;
+            importer.SetPlatformTextureSettings(android);
+            importer.SaveAndReimport();
+            string metaChanged = File.ReadAllText(path + ".meta");
+
+            ApplyReport report = _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc8x8, CompressorQuality.Best));
+
+            Assert.AreEqual(ApplyOutcome.Skipped, report.Outcome, "手で変えた設定は、このツールの適用とはみなさない");
+            StringAssert.Contains("解析の後に画像か設定が変わった", report.Message);
+            Assert.AreEqual(metaChanged, File.ReadAllText(path + ".meta"), "変更しない");
+            Assert.AreEqual(ApplyOutcome.Restored, _applier.Restore(guid, true).Outcome, "後片付け");
+        }
+
+        [Test]
+        public void ApplyAndRestore_RaiseChanged()
+        {
+            string path = CopyTexture("Color_NoMip_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            OptimizationResult result = Analyze(guid);
+            List<string> changed = new List<string>();
+            void OnChanged(string changedGuid) => changed.Add(changedGuid);
+            TextureSettingsApplier.Changed += OnChanged;
+            try
+            {
+                _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc5x5, CompressorQuality.Best));
+                _applier.Restore(guid, false);
+                _applier.Restore(guid, false);
+            }
+            finally
+            {
+                TextureSettingsApplier.Changed -= OnChanged;
+            }
+
+            CollectionAssert.AreEqual(new[] { guid, guid }, changed, "適用と元に戻すで 1 回ずつ（記録が無くて何もしなかった 3 回目は発火しない）");
+        }
+
+        [Test]
+        public void BulkApply_AlreadyAppliedTexture_IsNotOverwritten()
+        {
+            string path = CopyTexture("Color_NoMip_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            OptimizationResult result = Analyze(guid);
+            Assert.AreEqual(OptimizationStatus.Recommend, result.Status, result.Reason);
+            Assert.AreEqual(ApplyOutcome.Applied, _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc5x5, CompressorQuality.Best)).Outcome);
+            string metaApplied = File.ReadAllText(path + ".meta");
+
+            ApplyReport report = _applier.ApplyRecommendedIfNotApplied(result);
+
+            Assert.AreEqual(ApplyOutcome.Skipped, report.Outcome, "比較ウィンドウで適用した素材は、まとめて適用で上書きしない");
+            StringAssert.Contains("適用済み", report.Message);
+            Assert.AreEqual(metaApplied, File.ReadAllText(path + ".meta"), "設定は変わらない");
+            Assert.AreEqual(TextureImporterFormat.ASTC_5x5, Importer(path).GetPlatformTextureSettings(AndroidPlatform).format);
+            Assert.AreEqual(ApplyOutcome.Restored, _applier.Restore(guid, false).Outcome, "後片付け");
+        }
+
+        [Test]
         public void Restore_WithoutManifest_IsSkipped()
         {
             string path = CopyTexture("Color_NoMip_256");

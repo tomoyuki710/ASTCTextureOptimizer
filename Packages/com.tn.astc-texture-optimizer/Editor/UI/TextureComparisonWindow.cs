@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.IO;
 using System.Linq;
 using System.Threading;
 using UnityEditor;
@@ -22,6 +23,8 @@ namespace AstcTextureOptimizer.Editor
         private static readonly string[] PaneLetters = { "A", "B", "C" };
 
         private const float SelectorLabelWidth = 16f;
+
+        private const double BytesPerMiB = 1048576.0;
 
         /// <summary>「評価する」ボタンの幅（日本語のときの幅。英語の文言が長ければ広げる）。</summary>
         private const float EvaluateButtonWidth = 80f;
@@ -53,6 +56,15 @@ namespace AstcTextureOptimizer.Editor
         // 画面に残る文言なので、言語を切り替えたらすぐ新しい言語で見えるよう LocText で持つ。
         private LocText _error;
 
+        /// <summary>適用・元に戻すの結果の知らせ（成功・飛ばした理由など）。言語を切り替えても追従するよう LocText で持つ。</summary>
+        private LocText _notice;
+
+        /// <summary>この素材に、このツールが最後に適用した形式と品質（適用していなければ null）。適用の記録から読む。</summary>
+        private string _appliedFormat;
+        private int _appliedQuality;
+
+        private readonly TextureSettingsApplier _applier = new TextureSettingsApplier(new ApplyManifestStore());
+
         /// <summary>「最も劣化した場所へ」が未評価で使えなかった形式（「評価する」ボタンで評価する）。無ければ null。</summary>
         private CompressionCandidate? _pendingEvaluation;
 
@@ -78,12 +90,40 @@ namespace AstcTextureOptimizer.Editor
         {
             titleContent = new GUIContent(WindowTitle);
             Loc.Changed += OnLanguageChanged;
+            TextureSettingsApplier.Changed += OnApplyChanged;
         }
 
         private void OnDisable()
         {
             Loc.Changed -= OnLanguageChanged;
+            TextureSettingsApplier.Changed -= OnApplyChanged;
             ReleaseAll();
+        }
+
+        /// <summary>どこかで適用・元に戻すが行われた（解析ウィンドウからの操作を含む）。この素材なら、適用済みの表示を読み直す。</summary>
+        private void OnApplyChanged(string guid)
+        {
+            if (_result != null && guid == _result.Guid)
+            {
+                RefreshAppliedState();
+                Repaint();
+            }
+        }
+
+        private void RefreshAppliedState()
+        {
+            _appliedFormat = null;
+            _appliedQuality = 0;
+            if (_result == null || !_applier.Store.TryLoad(_result.Guid, out ApplyManifest manifest))
+            {
+                return;
+            }
+
+            if (!string.IsNullOrEmpty(manifest.appliedFormat))
+            {
+                _appliedFormat = manifest.appliedFormat;
+                _appliedQuality = manifest.appliedQuality;
+            }
         }
 
         private void OnLanguageChanged()
@@ -114,6 +154,8 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _normalEncoding = PlayerSettings.GetNormalMapEncoding(NamedBuildTarget.Android);
+            _notice = null;
+            RefreshAppliedState();
             LoadSelected();
         }
 
@@ -244,6 +286,11 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>エラーの表示。未評価の形式で「最も劣化した場所へ」が使えなかったときは、右に「評価する」ボタンを出す。</summary>
         private void DrawError()
         {
+            if (!string.IsNullOrEmpty(_notice))
+            {
+                EditorGUILayout.HelpBox(_notice, MessageType.Info);
+            }
+
             if (string.IsNullOrEmpty(_error))
             {
                 return;
@@ -276,14 +323,214 @@ namespace AstcTextureOptimizer.Editor
             EditorGUILayout.EndHorizontal();
         }
 
+        /// <summary>ペインごとの情報の行。右端に、そのペインの形式の「適用」または「元に戻す」を置く。</summary>
         private void DrawLabels()
         {
             for (int i = 0; i < PaneCount; i++)
             {
+                PreviewTarget target = _targets[_paneIndices[i]];
                 PreviewImage image = i < _images.Length ? _images[i] : null;
-                string description = ComparisonLabels.Describe(_targets[_paneIndices[i]], image, _result, _state.MipLevel);
+                string description = ComparisonLabels.Describe(target, image, _result, _state.MipLevel);
+                EditorGUILayout.BeginHorizontal();
                 EditorGUILayout.LabelField($"{PaneLetters[i]}: {description}", EditorStyles.miniLabel);
+                DrawPaneAction(target);
+                EditorGUILayout.EndHorizontal();
             }
+        }
+
+        /// <summary>
+        /// ペインの操作のボタン。
+        /// 参照（非圧縮）: なし。適用済みの形式: 「適用済み」と「元に戻す」。今の設定と同じ形式: なし。それ以外の候補: 「適用」。
+        /// 現行: 解析し直した後で、今の設定が適用済みの形式なら「元に戻す」。
+        /// </summary>
+        private void DrawPaneAction(PreviewTarget target)
+        {
+            PaneAction action = GetPaneAction(target);
+            if (action == PaneAction.None)
+            {
+                return;
+            }
+
+            bool canModify = TextureSettingsApplier.CanModifyNow(out string busy);
+            if (action == PaneAction.Revert)
+            {
+                // 同じ行の情報の文字（EditorGUILayout.LabelField）と同じ描き方にして、上下の位置をそろえる。
+                GUIContent applied = new GUIContent(Loc.T("適用済み", "Applied"));
+                float appliedWidth = EditorStyles.miniBoldLabel.CalcSize(applied).x + 4f;
+                EditorGUILayout.LabelField(applied, EditorStyles.miniBoldLabel, GUILayout.Width(appliedWidth));
+            }
+
+            string text = action == PaneAction.Apply ? Loc.T("適用", "Apply") : Loc.T("元に戻す", "Revert");
+            string tooltip = action == PaneAction.Apply
+                ? Loc.T("この形式を、この素材の Android の Import 設定に適用します（確認のダイアログが出ます）。", "Applies this format to the Android Import settings of this texture (a confirmation dialog is shown).")
+                : Loc.T("適用する前の設定に戻します。", "Reverts to the settings before applying.");
+            GUIContent content = new GUIContent(text, canModify ? tooltip : busy);
+            float width = EditorStyles.miniButton.CalcSize(content).x + 12f;
+            using (new EditorGUI.DisabledScope(!canModify))
+            {
+                if (GUILayout.Button(content, EditorStyles.miniButton, GUILayout.Width(width)))
+                {
+                    OnPaneActionClicked(target, action);
+                }
+            }
+        }
+
+        private enum PaneAction
+        {
+            None,
+            Apply,
+            Revert,
+        }
+
+        private PaneAction GetPaneAction(PreviewTarget target)
+        {
+            bool isApplied = _appliedFormat != null;
+            switch (target.Source)
+            {
+                case PreviewSource.Candidate:
+                {
+                    bool isAppliedFormat = isApplied && target.Candidate.Format.Name == _appliedFormat && (int)target.Candidate.Quality == _appliedQuality;
+                    if (isAppliedFormat)
+                    {
+                        return PaneAction.Revert;
+                    }
+
+                    bool isCurrentSettings = !isApplied && IsCurrentSettings(target.Candidate);
+                    return isCurrentSettings ? PaneAction.None : PaneAction.Apply;
+                }
+
+                case PreviewSource.Current:
+                    // 適用の後に解析し直すと、現行が適用した形式になる。そのときは現行のペインで元に戻せるようにする。
+                    return isApplied && _result.CurrentFormat == _appliedFormat && _result.CurrentQuality == _appliedQuality ? PaneAction.Revert : PaneAction.None;
+                default:
+                    return PaneAction.None;
+            }
+        }
+
+        /// <summary>解析したときの今の設定（形式と品質）と同じ候補か（同じなら適用しても何も変わらない）。</summary>
+        private bool IsCurrentSettings(CompressionCandidate candidate)
+        {
+            return _result.CurrentFormat == candidate.Format.Name && _result.CurrentQuality == (int)candidate.Quality;
+        }
+
+        private void OnPaneActionClicked(PreviewTarget target, PaneAction action)
+        {
+            // 再インポートを描画の途中で起こさないよう、描画が終わってから行う（解析ウィンドウと同じ）。
+            if (action == PaneAction.Apply)
+            {
+                CompressionCandidate candidate = target.Candidate;
+                EditorApplication.delayCall += () => ApplyFromPane(candidate);
+                return;
+            }
+
+            EditorApplication.delayCall += RevertFromPane;
+        }
+
+        private void ApplyFromPane(CompressionCandidate candidate)
+        {
+            if (_result == null)
+            {
+                return;
+            }
+
+            if (!EditorUtility.DisplayDialog(
+                Loc.T("この形式を適用", "Apply this format"),
+                BuildApplyMessage(candidate),
+                Loc.T("適用する", "Apply"),
+                Loc.T("キャンセル", "Cancel")))
+            {
+                return;
+            }
+
+            ApplyReport report = _applier.ApplyCandidate(_result, candidate);
+            ShowReport(report);
+        }
+
+        /// <summary>適用の確認の文: 形式・判定・容量の増減と、合格していない形式への注意。</summary>
+        private string BuildApplyMessage(CompressionCandidate candidate)
+        {
+            string name = Path.GetFileName(_result.AssetPath);
+            CandidateRecord record = ComparisonLabels.FindRecord(_result, candidate);
+            string outcome = ComparisonLabels.DescribeOutcome(record);
+            bool isRecommended = _result.Recommended.HasValue && _result.Recommended.Value.Equals(candidate);
+            long bytes = record != null && record.PayloadBytes > 0
+                ? record.PayloadBytes
+                : AstcMemoryEstimator.CalculateTotalBytes(_result.Width, _result.Height, _result.MipCount, candidate.Format);
+            double percent = _result.CurrentBytes > 0 ? (bytes - _result.CurrentBytes) * 100.0 / _result.CurrentBytes : 0;
+            string change = percent > 0.05
+                ? Loc.T($"+{percent:0.#}%。容量が増えます", $"+{percent:0.#}%; the size increases")
+                : percent < -0.05 ? $"{percent:0.#}%" : "±0%";
+
+            string message = Loc.T(
+                $"{name} を {candidate.Format.Name}（画質優先）に変更します。\n判定: {outcome}",
+                $"Changes {name} to {candidate.Format.Name} (quality first).\nResult: {outcome}");
+            if (isRecommended)
+            {
+                message += Loc.T("（推奨の形式です）", " (the recommended format)");
+            }
+
+            message += Loc.T(
+                $"\nテクスチャのメモリ: {_result.CurrentBytes / BytesPerMiB:0.##} MiB → {bytes / BytesPerMiB:0.##} MiB（{change}）",
+                $"\nTexture memory: {_result.CurrentBytes / BytesPerMiB:0.##} MiB → {bytes / BytesPerMiB:0.##} MiB ({change})");
+
+            bool isPassed = record != null && record.Outcome == CandidateOutcome.Passed;
+            if (record == null || record.Outcome == CandidateOutcome.NotEvaluated)
+            {
+                message += Loc.T(
+                    "\n\nこの形式はまだ評価していないため、画質の基準を満たすか分かりません。画像を目で確かめてから適用してください。",
+                    "\n\nThis format has not been evaluated yet, so it is unknown whether it meets the quality level. Check the image by eye before applying.");
+            }
+            else if (!isPassed)
+            {
+                message += Loc.T(
+                    "\n\nこの形式は画質の基準を満たしていません。画像を目で確かめてから適用してください。",
+                    "\n\nThis format does not meet the quality level. Check the image by eye before applying.");
+            }
+
+            if (_appliedFormat != null)
+            {
+                message += Loc.T(
+                    $"\n\n今は {_appliedFormat} を適用しています。元に戻すと、最初に適用する前の設定に戻ります。",
+                    $"\n\n{_appliedFormat} is applied now. Reverting returns to the settings before the first apply.");
+            }
+
+            return message + "\n\n" + AstcOptimizerWindow.ApplyRecordTooltip;
+        }
+
+        private void RevertFromPane()
+        {
+            if (_result == null)
+            {
+                return;
+            }
+
+            ApplyReport report = _applier.Restore(_result.Guid, false);
+            if (report.Outcome == ApplyOutcome.Conflict)
+            {
+                string message = Loc.T(
+                    $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\n元に戻しますか？",
+                    $"{Path.GetFileName(report.AssetPath)}: {report.Message}\n\nRevert anyway?");
+                if (!EditorUtility.DisplayDialog(Loc.T("元に戻す", "Revert"), message, Loc.T("元に戻す", "Revert"), Loc.T("キャンセル", "Cancel")))
+                {
+                    return;
+                }
+
+                report = _applier.Restore(_result.Guid, true);
+            }
+
+            ShowReport(report);
+        }
+
+        /// <summary>適用・元に戻すの結果を、ウィンドウの上部に出す（解析ウィンドウの一覧には、適用のイベントで反映される）。</summary>
+        private void ShowReport(ApplyReport report)
+        {
+            string name = Path.GetFileName(report.AssetPath ?? _result.AssetPath);
+            bool isDone = report.Outcome == ApplyOutcome.Applied || report.Outcome == ApplyOutcome.Restored;
+            _notice = isDone ? (LocText)$"{name}: {report.Message}" : null;
+            _error = isDone ? _error : (LocText)$"{name}: {report.Message}";
+            _pendingEvaluation = isDone ? _pendingEvaluation : null;
+            RefreshAppliedState();
+            Repaint();
         }
 
         /// <summary>表示倍率だけを出す（表示範囲・pixelsPerPoint・生成回数などの開発用の情報は出さない）。</summary>

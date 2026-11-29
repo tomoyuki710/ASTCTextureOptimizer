@@ -65,6 +65,12 @@ namespace AstcTextureOptimizer.Editor
 
         public ApplyManifestStore Store => _store;
 
+        /// <summary>
+        /// 適用・元に戻すで、ある素材の設定や記録が変わったとき（引数は GUID）。
+        /// 解析ウィンドウと比較ウィンドウは、これを受けて「適用済み」の表示を読み直す（どちらのウィンドウから操作しても両方に反映する）。
+        /// </summary>
+        public static event Action<string> Changed;
+
         /// <summary>今、適用・復元できる状態か（解析ジョブの実行中・Play Mode・コンパイル中・Import の途中は不可）。</summary>
         public static bool CanModifyNow(out string reason)
         {
@@ -119,6 +125,57 @@ namespace AstcTextureOptimizer.Editor
                 return Skip(guid, result?.AssetPath, Loc.T("適用できる推奨がありません。", "No recommendation to apply."));
             }
 
+            return ApplyCore(result, result.Recommended.Value);
+        }
+
+        /// <summary>
+        /// 「推奨をまとめて適用」用: すでに適用の記録がある素材（比較ウィンドウで別の形式を適用した素材など）は、上書きせずに飛ばす。
+        /// 一覧の表示が読み直される前に押された場合でも、記録の保存先を直接確かめるので上書きしない。
+        /// </summary>
+        public ApplyReport ApplyRecommendedIfNotApplied(OptimizationResult result)
+        {
+            if (result != null && _store.Exists(result.Guid))
+            {
+                return Skip(
+                    result.Guid,
+                    result.AssetPath,
+                    Loc.T(
+                        "すでに適用済みのため、上書きしません（変えるときは、行の「元に戻す」で戻してから適用してください）。",
+                        "Already applied, so it is not overwritten (to change it, first revert it with \"Revert\" on the row)."));
+            }
+
+            return Apply(result, false);
+        }
+
+        /// <summary>
+        /// 指定した形式を、その素材の Android の設定に適用する（比較ウィンドウの各ペインの「適用」）。判定（推奨かどうか）は問わない。
+        /// このツールで適用した後なら、同じ解析結果のまま別の形式に適用し直せる（元の設定は最初の適用の記録のまま）。
+        /// </summary>
+        public ApplyReport ApplyCandidate(OptimizationResult result, CompressionCandidate candidate)
+        {
+            if (!CanModifyNow(out string busy))
+            {
+                return Skip(result?.Guid, result?.AssetPath, busy);
+            }
+
+            if (result == null)
+            {
+                return Skip(null, null, Loc.T("適用する解析結果がありません。", "No analysis result to apply."));
+            }
+
+            return ApplyCore(result, candidate);
+        }
+
+        private ApplyReport ApplyCore(OptimizationResult result, CompressionCandidate candidate)
+        {
+            ApplyReport report = ApplyCoreWithoutNotify(result, candidate);
+            NotifyChanged(report);
+            return report;
+        }
+
+        private ApplyReport ApplyCoreWithoutNotify(OptimizationResult result, CompressionCandidate candidate)
+        {
+            string guid = result.Guid;
             if (!TryResolveWritable(guid, out string path, out string reason))
             {
                 return Skip(guid, path ?? result.AssetPath, reason);
@@ -135,7 +192,6 @@ namespace AstcTextureOptimizer.Editor
                 return Skip(guid, path, reason);
             }
 
-            CompressionCandidate candidate = result.Recommended.Value;
             Texture2D before = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
             if (before == null)
             {
@@ -188,6 +244,13 @@ namespace AstcTextureOptimizer.Editor
         /// <param name="force">適用の後に設定が手で変えられていても戻す（確認ダイアログで「戻す」を選んだとき）。</param>
         public ApplyReport Restore(string guid, bool force)
         {
+            ApplyReport report = RestoreWithoutNotify(guid, force);
+            NotifyChanged(report);
+            return report;
+        }
+
+        private ApplyReport RestoreWithoutNotify(string guid, bool force)
+        {
             if (!CanModifyNow(out string busy))
             {
                 return Skip(guid, null, busy);
@@ -237,9 +300,30 @@ namespace AstcTextureOptimizer.Editor
                     $"Reverted to {manifest.originalFormat ?? "the original settings"}{note}."));
         }
 
+        /// <summary>設定か記録が変わった可能性がある結果（適用・元に戻す・失敗して戻した）なら、Changed を発火させる。</summary>
+        private static void NotifyChanged(ApplyReport report)
+        {
+            bool isChanged = report.Outcome == ApplyOutcome.Applied || report.Outcome == ApplyOutcome.Restored || report.Outcome == ApplyOutcome.Failed;
+            if (isChanged && !string.IsNullOrEmpty(report.Guid))
+            {
+                Changed?.Invoke(report.Guid);
+            }
+        }
+
         public static string ComputeMetaSha256(string assetPath)
         {
             return CacheFingerprint.ComputeFileSha256(assetPath + ".meta");
+        }
+
+        /// <summary>今の現行の署名が、このツールが最後に適用した形式・品質のままか（適用の記録から作った署名と比べる）。</summary>
+        private bool IsAsLastApplied(string guid, string currentSignature)
+        {
+            if (!_store.TryLoad(guid, out ApplyManifest manifest) || string.IsNullOrEmpty(manifest.appliedFormat))
+            {
+                return false;
+            }
+
+            return currentSignature == CacheFingerprint.CreateCurrentSignature(true, manifest.appliedFormat, manifest.appliedQuality);
         }
 
         /// <summary>
@@ -284,8 +368,12 @@ namespace AstcTextureOptimizer.Editor
             return manifest;
         }
 
-        /// <summary>解析の後に画像・設定が変わっていないか（解析時の入力指紋と現行の署名を、今の値と比べる）。</summary>
-        private static bool IsUnchangedSinceAnalysis(OptimizationResult result, string path, TextureImporter importer, out string reason)
+        /// <summary>
+        /// 解析の後に画像・設定が変わっていないか（解析時の入力指紋と現行の署名を、今の値と比べる）。
+        /// 現行の署名が違っても、今の Android の設定が「このツールが最後に適用したまま」（記録の形式・品質、override あり）なら許す
+        /// （解析の後に変わったのはこのツールの適用だけなので、同じ解析結果のまま別の形式に適用し直せる）。手で変えた設定は許さない。
+        /// </summary>
+        private bool IsUnchangedSinceAnalysis(OptimizationResult result, string path, TextureImporter importer, out string reason)
         {
             bool hasAnalysisRecord = !string.IsNullOrEmpty(result.SourceFingerprint) && !string.IsNullOrEmpty(result.CurrentSignature);
             if (!hasAnalysisRecord)
@@ -303,7 +391,9 @@ namespace AstcTextureOptimizer.Editor
 
             string fingerprint = CacheFingerprint.ComputeSourceFingerprint(
                 result.Guid, CacheFingerprint.ComputeFileSha256(path), importer, environment, MetricsParameters.CreateDefault());
-            bool isSame = fingerprint == result.SourceFingerprint && CacheFingerprint.ComputeCurrentSignature(importer) == result.CurrentSignature;
+            string currentSignature = CacheFingerprint.ComputeCurrentSignature(importer);
+            bool isSameSettings = currentSignature == result.CurrentSignature || IsAsLastApplied(result.Guid, currentSignature);
+            bool isSame = fingerprint == result.SourceFingerprint && isSameSettings;
             reason = isSame
                 ? null
                 : Loc.T(

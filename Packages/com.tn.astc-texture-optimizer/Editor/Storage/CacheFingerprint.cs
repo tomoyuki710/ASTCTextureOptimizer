@@ -108,7 +108,16 @@ namespace AstcTextureOptimizer.Editor
             TextureImporterPlatformSettings android = importer.GetPlatformTextureSettings(AndroidPlatform);
             TextureImporterPlatformSettings effective = android.overridden ? android : importer.GetDefaultPlatformTextureSettings();
             string format = android.overridden ? android.format.ToString() : "Automatic";
-            return Sha256($"overridden={android.overridden};format={format};quality={effective.compressionQuality}");
+            return CreateCurrentSignature(android.overridden, format, effective.compressionQuality);
+        }
+
+        /// <summary>
+        /// override の有無・形式の名前（TextureImporterFormat の名前。override が無ければ "Automatic"）・品質から、現行の署名を作る。
+        /// 適用の記録（形式と品質）から「このツールが適用したままの設定」の署名を作るのにも使う。
+        /// </summary>
+        public static string CreateCurrentSignature(bool overridden, string format, int quality)
+        {
+            return Sha256($"overridden={overridden};format={format};quality={quality}");
         }
 
         /// <summary>

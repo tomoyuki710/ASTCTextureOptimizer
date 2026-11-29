@@ -68,7 +68,7 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>キャッシュの件数と容量（開いたとき・ジョブが変わったとき・削除の後だけ数え直す）。</summary>
         private CacheStatistics _cacheStatistics;
 
-        private static string ApplyRecordTooltip => Loc.T(
+        internal static string ApplyRecordTooltip => Loc.T(
             "元に戻すための記録は、プロジェクトの Library フォルダに保存します。"
             + "Library を消すと、このツールからは元に戻せません（Git などで戻してください）。",
             "The records used to revert are saved in the project's Library folder. "
@@ -78,6 +78,9 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>適用済みの素材（GUID → 適用した形式）。開いたとき・ジョブが変わったとき・適用・復元の後に読み直す。</summary>
         private readonly Dictionary<string, string> _applied = new Dictionary<string, string>();
+
+        /// <summary>適用・元に戻すの知らせを受けて、_applied を読み直す必要があるか（次の描画で読み直す）。</summary>
+        private bool _isAppliedDirty;
 
         [MenuItem("Tools/ASTC Texture Optimizer")]
         private static void InspectorOpen()
@@ -102,6 +105,7 @@ namespace AstcTextureOptimizer.Editor
             _lastState = AnalysisJobRunner.LoadLastState();
             AnalysisJobRunner.Changed += OnJobChanged;
             Loc.Changed += OnLanguageChanged;
+            TextureSettingsApplier.Changed += OnApplyChanged;
             RefreshCacheStatistics();
             RefreshApplied();
             RefreshSelectionTargets();
@@ -118,12 +122,18 @@ namespace AstcTextureOptimizer.Editor
         {
             AnalysisJobRunner.Changed -= OnJobChanged;
             Loc.Changed -= OnLanguageChanged;
+            TextureSettingsApplier.Changed -= OnApplyChanged;
         }
 
         private static IReadOnlyList<OptimizationResult> Results => AnalysisJobRunner.Current?.Results ?? NoResults;
 
         private void OnGUI()
         {
+            if (_isAppliedDirty)
+            {
+                RefreshApplied();
+            }
+
             DrawJob();
             DrawEnvironment();
             DrawSettings();
@@ -144,6 +154,16 @@ namespace AstcTextureOptimizer.Editor
                 RefreshSelectionTargetsIfDirty();
             }
 
+            Repaint();
+        }
+
+        /// <summary>
+        /// どこかで適用・元に戻すが行われた（比較ウィンドウからの操作を含む）。記録の読み直しは次の描画でまとめて行う
+        /// （まとめて適用では 1 件ごとに呼ばれるため、ここで毎回すべての記録を読まない）。
+        /// </summary>
+        private void OnApplyChanged(string guid)
+        {
+            _isAppliedDirty = true;
             Repaint();
         }
 
@@ -656,11 +676,21 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>まとめて適用する対象: 「推奨」（容量が減る）で、まだ適用していないもの。画質改善は個別の操作だけ。</summary>
         private List<OptimizationResult> GetBulkApplyTargets()
         {
-            return Results.Where(result => TextureSettingsApplier.IsApplicable(result, false) && !_applied.ContainsKey(result.Guid)).ToList();
+            return SelectBulkApplyTargets(Results, _applied.Keys);
+        }
+
+        /// <summary>
+        /// 「推奨をまとめて適用」の対象: 推奨が出ていて、まだ適用していない素材（比較ウィンドウで別の形式を適用した素材も含めて、適用済みは除く）。
+        /// </summary>
+        public static List<OptimizationResult> SelectBulkApplyTargets(IEnumerable<OptimizationResult> results, IEnumerable<string> appliedGuids)
+        {
+            HashSet<string> applied = new HashSet<string>(appliedGuids);
+            return results.Where(result => TextureSettingsApplier.IsApplicable(result, false) && !applied.Contains(result.Guid)).ToList();
         }
 
         private void RefreshApplied()
         {
+            _isAppliedDirty = false;
             _applied.Clear();
             foreach (string guid in _applier.Store.GetGuids())
             {
@@ -732,6 +762,8 @@ namespace AstcTextureOptimizer.Editor
 
         private void ApplyAll()
         {
+            // 比較ウィンドウでの適用などを確実に除くため、記録を読み直してから対象を選ぶ。
+            RefreshApplied();
             List<OptimizationResult> targets = GetBulkApplyTargets();
             if (targets.Count == 0)
             {
@@ -752,7 +784,7 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            RunBatch(targets.Count, Loc.T("適用中", "Applying"), index => (Path.GetFileName(targets[index].AssetPath), () => _applier.Apply(targets[index], false)));
+            RunBatch(targets.Count, Loc.T("適用中", "Applying"), index => (Path.GetFileName(targets[index].AssetPath), () => _applier.ApplyRecommendedIfNotApplied(targets[index])));
         }
 
         private void RestoreAll()
