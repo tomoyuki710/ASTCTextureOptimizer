@@ -25,7 +25,7 @@ Android 向けのテクスチャの ASTC 形式を選ぶための、Unity Editor
 | Unity | 6000.0 以降（動作を確認したのは 6000.3.28f1・Windows の Editor だけです） |
 | モジュール | Android Build Support |
 | Build target | Android（ツールは切り替えません。あらかじめ切り替えてください） |
-| テクスチャ圧縮の override | Build Profiles（Build Settings）で、テクスチャ圧縮を一括で上書きする設定を使わない（No Override） |
+| テクスチャ圧縮の上書き | Build Profiles ウィンドウ（File > Build Profiles）の「Asset Import Overrides」にある「Texture Compression」を「No Override」（既定）のままにする。Force Fast Compressor などで上書きしていると、実際のビルドと違う圧縮で測ることになるため、解析しません |
 
 条件を満たしていないときは、解析ウィンドウの上部に赤い表示で理由が出ます。
 

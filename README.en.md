@@ -25,7 +25,7 @@ It actually imports each texture as ASTC in Unity and measures the quality by co
 | Unity | 6000.0 or later (tested only with 6000.3.28f1 on the Windows Editor) |
 | Module | Android Build Support |
 | Build target | Android (the tool does not switch it; switch it beforehand) |
-| Texture compression override | Do not use the setting that overrides texture compression for all textures in Build Profiles (Build Settings) (No Override) |
+| Texture compression override | Keep "Texture Compression" under "Asset Import Overrides" in the Build Profiles window (File > Build Profiles) at "No Override" (the default). If it is overridden with Force Fast Compressor or similar, the measurements would use a compression different from the actual build, so analysis is not run |
 
 If a requirement is not met, the reason is shown in red at the top of the analysis window.
 

@@ -111,8 +111,10 @@ namespace AstcTextureOptimizer.Editor
             {
                 // ForceFastCompressor / ForceUncompressed 等が有効な場合は解析を拒否し、勝手に解除しない。
                 problems.Add(Loc.Text(
-                    $"グローバルなテクスチャ圧縮 override が有効です（{overrideCompression}）。Build Settings で NoOverride に戻してから解析してください。",
-                    $"The global texture compression override is enabled ({overrideCompression}). Set it back to NoOverride in Build Settings before analysis."));
+                    $"テクスチャ圧縮が一括で上書きされています（{overrideCompression}）。実際のビルドと違う圧縮で測ることになるため、解析できません。"
+                    + "Build Profiles ウィンドウ（File > Build Profiles）の「Asset Import Overrides」にある「Texture Compression」を「No Override」に戻してください。",
+                    $"Texture compression is overridden for all textures ({overrideCompression}). Analysis would measure a compression different from the actual build, so it cannot run. "
+                    + "Set \"Texture Compression\" under \"Asset Import Overrides\" in the Build Profiles window (File > Build Profiles) back to \"No Override\"."));
             }
 
             BuildProfile activeProfile = BuildProfile.GetActiveBuildProfile();
