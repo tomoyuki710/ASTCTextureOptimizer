@@ -156,7 +156,7 @@ The images shown first depend on the result.
 |---|---|---|---|
 | Improve quality | Original image (Reference (uncompressed)) | Current settings | Suggested format |
 | Recommended and others (a candidate exists) | Current settings | Recommended format | None |
-| No candidate | Current settings | Original image | None |
+| No candidate (Keep current and others) | Original image | Current settings | None |
 
 ![Comparison window (recommended)](images/en/04_compare_recommend.png)
 
@@ -167,7 +167,7 @@ The images shown first depend on the result.
 | 3 | Display settings | Channel (Rgb / Red / Green / Blue / Alpha / Normal), alpha background (Checker / Black / White / Gray; available only for Color (with alpha)), layout (Side By Side / Toggle). |
 | 4 | Toggle (Space) | Switches to a single image and shows A → B → C in turn each time you press it. The Space key also switches. |
 | 5 | Diff | Shows the second and later images as colors that indicate the difference from A. |
-| 6 | Go to the worst area | Zooms in on the area where the last image (B for two images, C for three) differs most from the original image, and outlines it. |
+| 6 | Go to the worst area | Zooms in on the area where the last image (B for two images, C for three; the one before it if that is the original image) differs most from the original image, and outlines it. |
 | 7 | Image information | The name, dimensions and size of each image, and the current zoom. |
 | 8 | Apply | Applies the format of that image to the Import settings ([Apply from the comparison window](#apply-from-the-comparison-window)). |
 

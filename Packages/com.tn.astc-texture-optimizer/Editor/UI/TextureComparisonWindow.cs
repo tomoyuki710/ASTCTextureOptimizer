@@ -248,13 +248,21 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _state.IsHeatmapVisible = GUILayout.Toggle(_state.IsHeatmapVisible, Loc.T("差分", "Diff"), EditorStyles.toolbarButton);
-            string last = PaneLetters[PaneCount - 1];
+            // 対象は「最後の、参照（元画像）ではない画像」。元画像には劣化した場所がないので、対象にしない。
+            int worstPane = GetWorstTargetPane();
+            string last = PaneLetters[Math.Max(0, worstPane)];
             GUIContent worstButton = new GUIContent(
                 Loc.T($"{last} の最も劣化した場所へ", $"Go to {last}'s worst area"),
                 Loc.T(
                     $"{last} の画像で元画像との差が最も大きい場所を拡大し、枠で示す",
                     $"Zoom in on the area where {last} differs most from the original image, and outline it"));
-            if (GUILayout.Button(worstButton, EditorStyles.toolbarButton))
+            bool isWorstAvailable = worstPane >= 0;
+            using (new EditorGUI.DisabledScope(!isWorstAvailable))
+            {
+                isWorstAvailable = GUILayout.Button(worstButton, EditorStyles.toolbarButton) && isWorstAvailable;
+            }
+
+            if (isWorstAvailable)
             {
                 OnWorstTileClicked();
             }
@@ -618,7 +626,24 @@ namespace AstcTextureOptimizer.Editor
             _state.ToggleNext(PaneCount);
         }
 
-        /// <summary>最後のペイン（2 枚なら B、3 枚なら C）の測定値で、元画像との差が最も大きい場所を拡大して枠で示す。</summary>
+        /// <summary>
+        /// 「最も劣化した場所へ」の対象のペイン: 最後のペインから順に見て、参照（元画像）ではない最初のペイン。
+        /// すべて参照なら -1（ボタンを押せない）。
+        /// </summary>
+        private int GetWorstTargetPane()
+        {
+            for (int i = PaneCount - 1; i >= 0; i--)
+            {
+                if (_targets[_paneIndices[i]].Source != PreviewSource.Reference)
+                {
+                    return i;
+                }
+            }
+
+            return -1;
+        }
+
+        /// <summary>対象のペイン（<see cref="GetWorstTargetPane"/>）の測定値で、元画像との差が最も大きい場所を拡大して枠で示す。</summary>
         private void OnWorstTileClicked()
         {
             ShowWorstTile();
@@ -632,16 +657,17 @@ namespace AstcTextureOptimizer.Editor
 
         private void ShowWorstTile()
         {
-            int last = PaneCount - 1;
-            PreviewTarget target = _targets[_paneIndices[last]];
+            int last = GetWorstTargetPane();
             _pendingEvaluation = null;
-            if (target.Source == PreviewSource.Reference)
+            if (last < 0)
             {
                 _error = Loc.Text(
-                    $"{PaneLetters[last]} は元画像（比べる基準）のため、最も劣化した場所はありません。",
-                    $"{PaneLetters[last]} is the original image (the comparison baseline), so it has no worst area.");
+                    "元画像（比べる基準）しか並んでいないため、最も劣化した場所はありません。",
+                    "Only the original image (the comparison baseline) is shown, so there is no worst area.");
                 return;
             }
+
+            PreviewTarget target = _targets[_paneIndices[last]];
 
             if (!ComparisonLabels.TryGetWorstTile(target, _result, _state.MipLevel, out RectInt tile))
             {

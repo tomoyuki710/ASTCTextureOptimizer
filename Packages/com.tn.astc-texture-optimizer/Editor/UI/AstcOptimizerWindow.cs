@@ -1021,8 +1021,15 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
-            PreviewTarget second = candidate.HasValue ? new PreviewTarget(PreviewSource.Candidate, candidate.Value) : reference;
-            TextureComparisonWindow.Open(result, current, second);
+            if (!candidate.HasValue)
+            {
+                // 候補がない（現行維持など）ときは、「画質改善」と同じく A に元画像、B に今の設定を並べる
+                // （「B の最も劣化した場所へ」が今の設定を指すように）。
+                TextureComparisonWindow.Open(result, reference, current);
+                return;
+            }
+
+            TextureComparisonWindow.Open(result, current, new PreviewTarget(PreviewSource.Candidate, candidate.Value));
         }
     }
 }
