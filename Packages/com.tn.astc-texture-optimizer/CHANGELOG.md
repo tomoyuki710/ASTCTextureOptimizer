@@ -1,5 +1,11 @@
 # Changelog
 
+## [1.1.1] - 2026-11-29
+
+### Fixed
+- For textures with no candidate (such as "Keep current"), the comparison window opened with the current settings in A and the original image in B, so "Go to B's worst area" pointed to the original image. It now opens with the original image in A and the current settings in B.
+- "Go to the worst area" now targets the last image that is not the original image, and its label follows it (for example, "Go to A's worst area" when B is the original image). It cannot be pressed when only the original image is shown.
+
 ## [1.1.0] - 2026-11-29
 
 ### Added
