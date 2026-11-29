@@ -1,5 +1,15 @@
 # Changelog
 
+## [1.1.0] - 2026-11-29
+
+### Added
+- Apply and revert from the comparison window. Each image information row (A, B, C) has an "Apply" button for its format, so any format can be applied, including formats other than the recommended one and formats not evaluated yet. A confirmation dialog shows the result of the format and the change in texture memory, with a warning for formats that did not pass or have not been evaluated.
+- The row of the applied format shows "Applied" and "Revert". Another format can be applied again from the same window; reverting returns to the settings before the first apply.
+- Applying or reverting in either window is reflected immediately in the other window.
+
+### Changed
+- "Apply all recommended" no longer overwrites textures that are already applied (including textures where another format was applied in the comparison window). They are skipped even if the list was not refreshed yet.
+
 ## [1.0.0] - 2026-11-29
 
 First release.
