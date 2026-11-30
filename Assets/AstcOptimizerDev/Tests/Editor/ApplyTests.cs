@@ -234,6 +234,28 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
+        public void AlphaTexture_ApplyAndRestore_KeepsAlphaUsage()
+        {
+            string path = CopyTexture("Alpha_256");
+            string guid = AssetDatabase.AssetPathToGUID(path);
+            string metaBefore = File.ReadAllText(path + ".meta");
+            Assert.AreEqual(TextureImporterAlphaSource.FromInput, Importer(path).alphaSource, "前提: アルファを使う素材（alphaUsage: 1）");
+            Dictionary<string, string> settingsBefore = ImporterSettingsComparer.Collect(Importer(path));
+            OptimizationResult result = Analyze(guid);
+            Assert.AreEqual(TextureImporterAlphaSource.FromInput, Importer(path).alphaSource, "解析しても変わらない");
+            Assert.AreEqual(metaBefore, File.ReadAllText(path + ".meta"), "解析しても .meta は変わらない");
+
+            ApplyReport applied = _applier.ApplyCandidate(result, new CompressionCandidate(AstcBlockFormat.Astc8x8, CompressorQuality.Best));
+
+            Assert.AreEqual(ApplyOutcome.Applied, applied.Outcome, applied.Message);
+            Assert.AreEqual(TextureImporterAlphaSource.FromInput, Importer(path).alphaSource, "適用してもアルファの使い方は変わらない");
+            StringAssert.Contains("alphaUsage: 1", File.ReadAllText(path + ".meta"));
+            AssertOnlyAndroidFormatChanged(settingsBefore, ImporterSettingsComparer.Collect(Importer(path)));
+            Assert.AreEqual(ApplyOutcome.Restored, _applier.Restore(guid, false).Outcome);
+            Assert.AreEqual(metaBefore, File.ReadAllText(path + ".meta"), "元に戻すと .meta が一致する");
+        }
+
+        [Test]
         public void ApplyCandidate_AfterApply_SameResult_CanApplyAnotherFormat()
         {
             string path = CopyTexture("Color_NoMip_256");
