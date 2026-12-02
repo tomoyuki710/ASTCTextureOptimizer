@@ -6,6 +6,8 @@ A Unity Editor tool that helps you choose the ASTC format for Android textures.
 
 It actually imports each texture as ASTC in Unity and measures the quality by comparing the result with the original image. Among the formats that meet the quality level, it recommends the ASTC format (block size) with the smallest size. You can check a recommendation by eye in the comparison window before applying it to the Import settings, and you can revert to the original settings at any time.
 
+![The comparison window in action (side by side, zooming to the worst area, diff view)](images/en/demo_compare.gif)
+
 ![The whole analysis window](images/en/00_overview.png)
 
 ## Features
