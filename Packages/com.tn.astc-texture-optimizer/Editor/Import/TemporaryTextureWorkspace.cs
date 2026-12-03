@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
 using UnityEngine;
@@ -14,6 +15,9 @@ namespace AstcTextureOptimizer.Editor
     {
         /// <summary>'.' 始まりのため AssetDatabase にはインポートされない。</summary>
         public const string OwnerMarkerFileName = ".astc-optimizer-session";
+
+        /// <summary>使い回す作業コピーのパス（拡張子ごとに 1 つ）。</summary>
+        private readonly Dictionary<string, string> _reusableCopies = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
         private int _copyCount;
         private bool _isDisposed;
@@ -51,20 +55,44 @@ namespace AstcTextureOptimizer.Editor
         {
             ThrowIfDisposed();
 
-            ScopeCheckResult scope = TextureTargetScope.ResolveGuid(sourceGuid);
-            if (!scope.IsInScope)
+            string sourcePath = ResolveSourcePath(sourceGuid);
+            _copyCount++;
+            string destinationAssetPath = $"{SessionFolder}/w{_copyCount}_{Path.GetFileName(sourcePath)}";
+
+            File.Copy(ToFullPath(sourcePath), ToFullPath(destinationAssetPath), false);
+            AssetDatabase.ImportAsset(destinationAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            return destinationAssetPath;
+        }
+
+        /// <summary>
+        /// 使い回す作業コピーに、元画像ファイルのバイトを入れる（解析のジョブで、素材ごとにコピーを作って消すのを避けるため）。
+        /// 同じ拡張子の作業コピーがすでにあれば、中身を上書きして isReplaced を true にする。このときインポートは呼ばないので、
+        /// 呼び出し側が設定を入れてから強制の再インポートを行うこと。無ければ <see cref="CreateWorkingCopy"/> と同じく、
+        /// コピーしてインポートする。拡張子ごとに分けるのは、Unity が拡張子で画像の形式を決めるため。
+        /// </summary>
+        public string AcquireReusableCopy(string sourceGuid, out bool isReplaced)
+        {
+            ThrowIfDisposed();
+
+            string sourcePath = ResolveSourcePath(sourceGuid);
+            string extension = Path.GetExtension(sourcePath);
+            isReplaced = _reusableCopies.TryGetValue(extension, out string destinationAssetPath);
+            if (!isReplaced)
             {
-                throw new InvalidOperationException(Loc.T(
-                    $"対象範囲外のアセットは複製できません: {scope.Path} ({scope.Describe()})",
-                    $"Cannot copy an asset that is out of scope: {scope.Path} ({scope.Describe()})"));
+                _copyCount++;
+                destinationAssetPath = $"{SessionFolder}/shared{_copyCount}{extension}";
+                _reusableCopies[extension] = destinationAssetPath;
             }
 
-            _copyCount++;
-            string fileName = $"w{_copyCount}_{Path.GetFileName(scope.Path)}";
-            string destinationAssetPath = $"{SessionFolder}/{fileName}";
+            // 元ファイルが読み取り専用でも次に上書きできるよう、コピーの属性を通常に戻す（File.Copy は属性も写す）。
+            string destinationFullPath = ToFullPath(destinationAssetPath);
+            File.Copy(ToFullPath(sourcePath), destinationFullPath, true);
+            File.SetAttributes(destinationFullPath, FileAttributes.Normal);
+            if (!isReplaced)
+            {
+                AssetDatabase.ImportAsset(destinationAssetPath, ImportAssetOptions.ForceSynchronousImport);
+            }
 
-            File.Copy(ToFullPath(scope.Path), ToFullPath(destinationAssetPath), false);
-            AssetDatabase.ImportAsset(destinationAssetPath, ImportAssetOptions.ForceSynchronousImport);
             return destinationAssetPath;
         }
 
@@ -138,6 +166,19 @@ namespace AstcTextureOptimizer.Editor
             {
                 AssetDatabase.DeleteAsset(TextureTargetScope.ToolTemporaryRoot);
             }
+        }
+
+        private static string ResolveSourcePath(string sourceGuid)
+        {
+            ScopeCheckResult scope = TextureTargetScope.ResolveGuid(sourceGuid);
+            if (!scope.IsInScope)
+            {
+                throw new InvalidOperationException(Loc.T(
+                    $"対象範囲外のアセットは複製できません: {scope.Path} ({scope.Describe()})",
+                    $"Cannot copy an asset that is out of scope: {scope.Path} ({scope.Describe()})"));
+            }
+
+            return scope.Path;
         }
 
         private void ThrowIfDisposed()

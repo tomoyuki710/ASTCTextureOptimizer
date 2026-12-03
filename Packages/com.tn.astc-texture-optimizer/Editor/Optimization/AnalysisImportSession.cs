@@ -15,7 +15,9 @@ namespace AstcTextureOptimizer.Editor
         private readonly AndroidImportSnapshot _snapshot;
         private readonly AnalysisCounters _counters;
         private readonly string _expectedSourceSha256;
+        private readonly ReusableTextureWorkspace _sharedWorkspace;
 
+        /// <summary>この解析だけの作業領域（使い回す作業領域を渡されていないとき）。終わったら消す。</summary>
         private TemporaryTextureWorkspace _workspace;
         private UnityImporterBackend _backend;
         private bool _isDisposed;
@@ -24,11 +26,17 @@ namespace AstcTextureOptimizer.Editor
         /// 入力指紋に使った元ファイルの SHA-256。null 以外なら、作業コピーを作った直後に内容を照合し、
         /// 違えば <see cref="SourceChangedException"/> を投げる（解析中に元画像が変わった場合に古い指紋で保存しないため）。
         /// </param>
-        public AnalysisImportSession(AndroidImportSnapshot snapshot, AnalysisCounters counters, string expectedSourceSha256 = null)
+        /// <param name="sharedWorkspace">使い回す作業領域。null なら、この解析だけの作業領域を作って、終わったら消す。</param>
+        public AnalysisImportSession(
+            AndroidImportSnapshot snapshot,
+            AnalysisCounters counters,
+            string expectedSourceSha256 = null,
+            ReusableTextureWorkspace sharedWorkspace = null)
         {
             _snapshot = snapshot;
             _counters = counters;
             _expectedSourceSha256 = expectedSourceSha256;
+            _sharedWorkspace = sharedWorkspace;
         }
 
         /// <summary>準備済みの非圧縮参照（<see cref="TryPrepareReference"/> の成功後）。</summary>
@@ -148,12 +156,25 @@ namespace AstcTextureOptimizer.Editor
                 return _backend;
             }
 
-            MetricsProfiling.WorkspaceCreate.Begin();
-            _workspace = TemporaryTextureWorkspace.Create();
-            MetricsProfiling.WorkspaceCreate.End();
-            MetricsProfiling.WorkingCopy.Begin();
-            UnityImporterBackend backend = new UnityImporterBackend(_workspace, _snapshot);
-            MetricsProfiling.WorkingCopy.End();
+            UnityImporterBackend backend;
+            if (_sharedWorkspace != null)
+            {
+                // 使い回す作業領域（解析のジョブ）。作業コピーの中身を入れ替えるだけで、終わっても消さない。
+                TemporaryTextureWorkspace shared = _sharedWorkspace.GetOrCreate();
+                MetricsProfiling.WorkingCopy.Begin();
+                backend = new UnityImporterBackend(shared, _snapshot, true);
+                MetricsProfiling.WorkingCopy.End();
+            }
+            else
+            {
+                MetricsProfiling.WorkspaceCreate.Begin();
+                _workspace = TemporaryTextureWorkspace.Create();
+                MetricsProfiling.WorkspaceCreate.End();
+                MetricsProfiling.WorkingCopy.Begin();
+                backend = new UnityImporterBackend(_workspace, _snapshot);
+                MetricsProfiling.WorkingCopy.End();
+            }
+
             bool isSourceChanged = _expectedSourceSha256 != null && CacheFingerprint.ComputeFileSha256(backend.WorkingAssetPath) != _expectedSourceSha256;
             if (isSourceChanged)
             {

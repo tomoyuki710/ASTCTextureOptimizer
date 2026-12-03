@@ -29,6 +29,13 @@ namespace AstcTextureOptimizer.Editor
         /// 判定（推奨・現行維持など）は変えず、その形式の記録だけを評価済みにする。
         /// </summary>
         public IReadOnlyList<CompressionCandidate> ExtraCandidates;
+
+        /// <summary>
+        /// 複数の素材で使い回す作業領域（解析のジョブ用）。null なら、素材ごとに作業領域を作って消す。
+        /// 渡した側が、解析が終わった後に <see cref="ReusableTextureWorkspace.Release"/> で消すこと。
+        /// 同じ作業領域を使う解析は、1 つずつ順に行うこと（作業コピーを使い回すため）。
+        /// </summary>
+        public ReusableTextureWorkspace Workspace;
     }
 
     /// <summary>解析の進捗（仕様第9.1節の表示項目の一部）。</summary>
@@ -217,7 +224,7 @@ namespace AstcTextureOptimizer.Editor
             List<double> metricCutoffs = knownCutoffs.Union(settings.Parameters.InformationalCutoffs).ToList();
             TextureCacheSession cache = OpenCache(result, settings, environment);
 
-            using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters, cache?.SourceFileSha256))
+            using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters, cache?.SourceFileSha256, settings.Workspace))
             {
                 if (cache != null && cache.TryRestoreNonAstcCurrent(out string nonAstcFormat))
                 {

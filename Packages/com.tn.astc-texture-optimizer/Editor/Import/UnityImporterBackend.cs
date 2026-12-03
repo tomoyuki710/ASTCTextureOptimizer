@@ -89,11 +89,20 @@ namespace AstcTextureOptimizer.Editor
         private readonly TemporaryTextureWorkspace _workspace;
         private readonly AndroidImportSnapshot _source;
 
-        public UnityImporterBackend(TemporaryTextureWorkspace workspace, AndroidImportSnapshot source)
+        /// <summary>使い回した作業コピーの中身を入れ替えた後、まだインポートしていないか。</summary>
+        private bool _isContentReplaced;
+
+        /// <param name="isCopyReused">
+        /// true なら、作業領域の作業コピーを使い回す（<see cref="TemporaryTextureWorkspace.AcquireReusableCopy"/>）。
+        /// 同じ作業領域で前に作ったバックエンドは、それ以降使わないこと（作業コピーの中身が入れ替わるため）。
+        /// </param>
+        public UnityImporterBackend(TemporaryTextureWorkspace workspace, AndroidImportSnapshot source, bool isCopyReused = false)
         {
             _workspace = workspace ?? throw new ArgumentNullException(nameof(workspace));
             _source = source ?? throw new ArgumentNullException(nameof(source));
-            WorkingAssetPath = _workspace.CreateWorkingCopy(_source.Guid);
+            WorkingAssetPath = isCopyReused
+                ? _workspace.AcquireReusableCopy(_source.Guid, out _isContentReplaced)
+                : _workspace.CreateWorkingCopy(_source.Guid);
         }
 
         public string WorkingAssetPath { get; }
@@ -152,7 +161,18 @@ namespace AstcTextureOptimizer.Editor
 
             MetricsProfiling.Import.Begin();
             ApplySettings(importer, androidSettings, isReadable);
-            importer.SaveAndReimport();
+            if (_isContentReplaced)
+            {
+                // 中身を入れ替えた直後は、設定が前と同じでも必ず読み直させる。
+                _isContentReplaced = false;
+                AssetDatabase.WriteImportSettingsIfDirty(WorkingAssetPath);
+                AssetDatabase.ImportAsset(WorkingAssetPath, ImportAssetOptions.ForceUpdate | ImportAssetOptions.ForceSynchronousImport);
+            }
+            else
+            {
+                importer.SaveAndReimport();
+            }
+
             MetricsProfiling.Import.End();
 
             MetricsProfiling.ImportRead.Begin();

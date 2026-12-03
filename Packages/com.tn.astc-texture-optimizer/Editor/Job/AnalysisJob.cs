@@ -23,6 +23,9 @@ namespace AstcTextureOptimizer.Editor
         private readonly Stopwatch _stopwatch = new Stopwatch();
         private readonly List<OptimizationResult> _results = new List<OptimizationResult>();
 
+        /// <summary>ジョブの間使い回す作業領域（最初にインポートが必要になったときに作り、ジョブが止まるときに消す）。</summary>
+        private readonly ReusableTextureWorkspace _workspace = new ReusableTextureWorkspace();
+
         private TextureAnalysisRun _currentRun;
         private int _nextIndex;
 
@@ -195,6 +198,7 @@ namespace AstcTextureOptimizer.Editor
         public void Dispose()
         {
             DisposeCurrentRun();
+            _workspace.Release();
         }
 
         private void StepOnce()
@@ -237,6 +241,7 @@ namespace AstcTextureOptimizer.Editor
                 Cache = _cache,
                 Profile = Copy(_state.profile),
                 Search = Copy(_state.search),
+                Workspace = _workspace,
             };
             settings.Progress = OnAnalysisProgress;
             return settings;
@@ -291,6 +296,7 @@ namespace AstcTextureOptimizer.Editor
 
         private void Finish()
         {
+            _workspace.Release();
             _stopwatch.Stop();
             _state.status = AnalysisJobStatus.Completed;
             _state.SetReason(FailedCount > 0
@@ -309,6 +315,7 @@ namespace AstcTextureOptimizer.Editor
                 DisposeCurrentRun();
             }
 
+            _workspace.Release();
             _stopwatch.Stop();
             _state.status = status;
             _state.SetReason(interruptedPath != null
