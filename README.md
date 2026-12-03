@@ -41,10 +41,10 @@ Android 向けのテクスチャの ASTC 形式を選ぶための、Unity Editor
 https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer
 ```
 
-この URL では、最新の版（main ブランチ）が入ります。版を固定したいときは、URL の末尾に `#` とバージョンのタグを付けます（例: `#v1.1.1`）。タグの一覧は [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags) で見られます。
+この URL では、最新の版（main ブランチ）が入ります。版を固定したいときは、URL の末尾に `#` とバージョンのタグを付けます（例: `#v1.1.2`）。タグの一覧は [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags) で見られます。
 
 ```
-https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer#v1.1.1
+https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer#v1.1.2
 ```
 
 解析中だけ作る一時フォルダを Git に含めないよう、プロジェクトの `.gitignore` に次の 2 行を足すことをおすすめします。
