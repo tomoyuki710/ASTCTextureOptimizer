@@ -1,5 +1,16 @@
 # Changelog
 
+## [1.1.2] - 2026-12-04
+
+### Changed
+- Analysis is about 15% faster. The measured values are bit-identical to the previous version, so existing caches remain valid.
+  - The SHA-256 of the imported raw data is no longer computed during analysis (it was only used for verification).
+  - Summed-area tables, normal map decoding and angles, per-channel metrics of data textures, percentile binning and gradients now run in parallel.
+  - The gradient table of the original image is built once per texture instead of once per evaluated format.
+
+### Added
+- Profiler markers (`AstcOptimizer.*`) for each stage of the analysis, visible in the Profiler window.
+
 ## [1.1.1] - 2026-11-29
 
 ### Fixed
