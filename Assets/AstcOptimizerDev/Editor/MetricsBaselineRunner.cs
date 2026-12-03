@@ -23,6 +23,20 @@ namespace AstcOptimizerDev
         /// <summary>指標を書き出す。戻り値は、枚数・行数・時間。</summary>
         public static string Write(string name, int textureLimit)
         {
+            return WriteCore(name, textureLimit, false, false);
+        }
+
+        /// <summary>
+        /// 作業領域を使い回して（解析のジョブと同じ）指標を書き出す。isReversed なら素材を逆の順で解析する
+        /// （書き出す順は同じなので、<see cref="Compare"/> でそのまま比べられる）。
+        /// </summary>
+        public static string WriteShared(string name, int textureLimit, bool isReversed)
+        {
+            return WriteCore(name, textureLimit, true, isReversed);
+        }
+
+        private static string WriteCore(string name, int textureLimit, bool isShared, bool isReversed)
+        {
             List<string> guids = AssetDatabase.FindAssets("t:Texture2D", new[] { BatchImportPocRunner.SourceFolder })
                 .OrderBy(guid => AssetDatabase.GUIDToAssetPath(guid), StringComparer.Ordinal)
                 .ToList();
@@ -34,11 +48,21 @@ namespace AstcOptimizerDev
             StringBuilder builder = new StringBuilder();
             int lineCount = 0;
             Stopwatch total = Stopwatch.StartNew();
+            Dictionary<string, OptimizationResult> results = new Dictionary<string, OptimizationResult>();
+            using (ReusableTextureWorkspace workspace = new ReusableTextureWorkspace())
+            {
+                foreach (string guid in isReversed ? Enumerable.Reverse(guids) : guids)
+                {
+                    TextureAnalysisSettings settings = new TextureAnalysisSettings { Workspace = isShared ? workspace : null };
+                    settings.Search.CompareAll = true;
+                    results[guid] = TextureAnalyzer.Analyze(guid, settings, CancellationToken.None);
+                }
+            }
+
+            total.Stop();
             foreach (string guid in guids)
             {
-                TextureAnalysisSettings settings = new TextureAnalysisSettings();
-                settings.Search.CompareAll = true;
-                OptimizationResult result = TextureAnalyzer.Analyze(guid, settings, CancellationToken.None);
+                OptimizationResult result = results[guid];
                 string asset = Path.GetFileName(result.AssetPath);
                 builder.Append(asset).Append("\tusage\t").Append(result.Usage).Append('\t').Append(result.Status).Append('\n');
                 lineCount++;
@@ -58,16 +82,35 @@ namespace AstcOptimizerDev
                 }
             }
 
-            total.Stop();
             Directory.CreateDirectory(OutputFolder);
             File.WriteAllText(Path.Combine(OutputFolder, name + ".tsv"), builder.ToString());
-            return $"metrics name={name} textures={guids.Count} lines={lineCount} total={total.Elapsed.TotalSeconds:F1}s";
+            return $"metrics name={name} shared={isShared} reversed={isReversed} textures={guids.Count} lines={lineCount} total={total.Elapsed.TotalSeconds:F1}s";
+        }
+
+        /// <summary>通常の探索（キャッシュなし）で全部の素材を解析する時間。isShared なら作業領域を使い回す（解析のジョブと同じ）。</summary>
+        public static string TimeAnalysis(bool isShared)
+        {
+            List<string> guids = AssetDatabase.FindAssets("t:Texture2D", new[] { BatchImportPocRunner.SourceFolder })
+                .OrderBy(guid => AssetDatabase.GUIDToAssetPath(guid), StringComparer.Ordinal)
+                .ToList();
+            int importCount = 0;
+            Stopwatch total = Stopwatch.StartNew();
+            using (ReusableTextureWorkspace workspace = new ReusableTextureWorkspace())
+            {
+                foreach (string guid in guids)
+                {
+                    TextureAnalysisSettings settings = new TextureAnalysisSettings { Workspace = isShared ? workspace : null };
+                    importCount += TextureAnalyzer.Analyze(guid, settings, CancellationToken.None).Counters.ImportCount;
+                }
+            }
+
+            return $"time shared={isShared} textures={guids.Count} imports={importCount} total={total.Elapsed.TotalSeconds:F1}s";
         }
 
         /// <summary>
         /// 指標を書き出しながら、目印ごとの合計時間（秒）と、GC の回数を測る。用途で絞るときは usageFilter に名前を入れる。
         /// </summary>
-        public static string Profile(string name, int textureLimit)
+        public static string Profile(string name, int textureLimit, bool isShared = false)
         {
             List<Unity.Profiling.ProfilerRecorder> recorders = new List<Unity.Profiling.ProfilerRecorder>();
             foreach (string marker in MetricsProfiling.Names)
@@ -80,7 +123,7 @@ namespace AstcOptimizerDev
             }
 
             int gcBefore = GC.CollectionCount(0);
-            string summary = Write(name, textureLimit);
+            string summary = WriteCore(name, textureLimit, isShared, false);
             int gcCount = GC.CollectionCount(0) - gcBefore;
             StringBuilder builder = new StringBuilder(summary);
             builder.Append($" gc={gcCount} |");
