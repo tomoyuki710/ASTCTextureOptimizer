@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.1.3] - 2026-12-04
+
+### Changed
+- Analysis is about 10% faster again. The temporary working folder and working copy are now reused for the whole analysis job instead of being created, imported once with default settings and deleted for every texture. The measured values are bit-identical, so existing caches remain valid.
+
 ## [1.1.2] - 2026-12-04
 
 ### Changed
