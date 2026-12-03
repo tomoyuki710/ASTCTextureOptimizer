@@ -52,11 +52,14 @@ namespace AstcTextureOptimizer.Editor
 
         public List<DecodedMip> DecodeAllMips(ImportedTexture imported)
         {
+            MetricsProfiling.Decode.Begin();
             List<DecodedMip> mips = new List<DecodedMip>();
             for (int mip = 0; mip < imported.MipCount; mip++)
             {
                 mips.Add(TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip));
             }
+
+            MetricsProfiling.Decode.End();
 
             _counters.DecodedMipCount += mips.Count;
             return mips;
@@ -78,15 +81,19 @@ namespace AstcTextureOptimizer.Editor
                 return false;
             }
 
+            MetricsProfiling.ReadReference.Begin();
             List<DecodedMip> referenceMips = new List<DecodedMip>();
             for (int mip = 0; mip < reference.MipCount; mip++)
             {
                 referenceMips.Add(TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip));
             }
 
+            MetricsProfiling.ReadReference.End();
             _counters.DecodedMipCount += referenceMips.Count;
+            MetricsProfiling.PrepareReference.Begin();
             TextureUsage usage = TextureUsageClassifier.ClassifyReference(settingsUsage, referenceMips);
             Reference = new PreparedReference(usage, referenceMips, parameters, normalEncoding);
+            MetricsProfiling.PrepareReference.End();
             ReferenceWidth = reference.Width;
             ReferenceHeight = reference.Height;
             ReferenceMipCount = reference.MipCount;
@@ -98,7 +105,10 @@ namespace AstcTextureOptimizer.Editor
         {
             ThrowIfNoReference();
             _counters.MetricsEvaluationCount++;
-            return MipMetricsAggregator.Evaluate(Reference, mips, candidate, payloadBytes, cutoffs);
+            MetricsProfiling.Metrics.Begin();
+            CandidateMetrics metrics = MipMetricsAggregator.Evaluate(Reference, mips, candidate, payloadBytes, cutoffs);
+            MetricsProfiling.Metrics.End();
+            return metrics;
         }
 
         /// <summary>実インポート + 復号 + 指標の候補評価器を作る（参照を準備済みであること）。</summary>
@@ -121,7 +131,9 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _isDisposed = true;
+            MetricsProfiling.WorkspaceDelete.Begin();
             _workspace?.Dispose();
+            MetricsProfiling.WorkspaceDelete.End();
         }
 
         private UnityImporterBackend GetBackend()
@@ -136,8 +148,12 @@ namespace AstcTextureOptimizer.Editor
                 return _backend;
             }
 
+            MetricsProfiling.WorkspaceCreate.Begin();
             _workspace = TemporaryTextureWorkspace.Create();
+            MetricsProfiling.WorkspaceCreate.End();
+            MetricsProfiling.WorkingCopy.Begin();
             UnityImporterBackend backend = new UnityImporterBackend(_workspace, _snapshot);
+            MetricsProfiling.WorkingCopy.End();
             bool isSourceChanged = _expectedSourceSha256 != null && CacheFingerprint.ComputeFileSha256(backend.WorkingAssetPath) != _expectedSourceSha256;
             if (isSourceChanged)
             {

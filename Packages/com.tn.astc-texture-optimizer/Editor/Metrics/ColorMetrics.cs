@@ -22,10 +22,13 @@ namespace AstcTextureOptimizer.Editor
             int width = reference.Width;
             int height = reference.Height;
             float[] deltaE = new float[width * height];
+            int[] deltaEBins = new int[width * height];
+            PercentileHistogram histogram = new PercentileHistogram(DeltaEResolution, DeltaEHistogramMaximum);
             double[] rowDeltaESums = new double[height];
             double[] rowMaxima = new double[height];
             double[] rowSquaredErrors = new double[height];
 
+            MetricsProfiling.DeltaE.Begin();
             Parallel.For(0, height, row =>
             {
                 double sum = 0;
@@ -37,7 +40,11 @@ namespace AstcTextureOptimizer.Editor
                     double value = DeltaE2000.Compute(
                         reference.Lightness[index], reference.A[index], reference.B[index],
                         candidate.Lightness[index], candidate.A[index], candidate.B[index]);
-                    deltaE[index] = (float)value;
+                    float stored = (float)value;
+                    deltaE[index] = stored;
+
+                    // 分位は、float に丸めた値から求める（合計テーブルと同じ値）。
+                    deltaEBins[index] = histogram.GetIndex(stored);
                     sum += value;
                     maximum = Math.Max(maximum, value);
 
@@ -51,6 +58,7 @@ namespace AstcTextureOptimizer.Editor
                 rowMaxima[row] = maximum;
                 rowSquaredErrors[row] = squaredError;
             });
+            MetricsProfiling.DeltaE.End();
 
             double totalDeltaE = 0;
             double maxDeltaE = 0;
@@ -62,14 +70,15 @@ namespace AstcTextureOptimizer.Editor
                 totalSquaredError += rowSquaredErrors[row];
             }
 
-            PercentileHistogram histogram = new PercentileHistogram(DeltaEResolution, DeltaEHistogramMaximum);
-            foreach (float value in deltaE)
-            {
-                histogram.Add(value);
-            }
+            MetricsProfiling.Histogram.Begin();
+            histogram.AddIndices(deltaEBins);
+
+            MetricsProfiling.Histogram.End();
 
             double mse = totalSquaredError / (width * (double)height * 3.0);
+            MetricsProfiling.Ssim.Begin();
             SsimResult ssim = SsimEvaluator.Evaluate(reference.Luma, candidate.Luma, width, height);
+            MetricsProfiling.Ssim.End();
 
             MipColorMetrics metrics = new MipColorMetrics
             {
@@ -86,7 +95,9 @@ namespace AstcTextureOptimizer.Editor
                 SsimWindow = ssim.Window,
             };
 
+            MetricsProfiling.Tiles.Begin();
             EvaluateTiles(metrics, reference, deltaE, ssim, parameters);
+            MetricsProfiling.Tiles.End();
             return metrics;
         }
 
@@ -101,9 +112,11 @@ namespace AstcTextureOptimizer.Editor
                 return;
             }
 
+            MetricsProfiling.SummedArea.Begin();
             SummedAreaTable deltaETable = new SummedAreaTable(deltaE, width, height);
-            SummedAreaTable gradientTable = new SummedAreaTable(reference.GetGradient(), width, height);
+            SummedAreaTable gradientTable = reference.GetGradientTable();
             SummedAreaTable ssimTable = ssim.Mean.HasValue ? new SummedAreaTable(ssim.Map, ssim.MapWidth, ssim.MapHeight) : null;
+            MetricsProfiling.SummedArea.End();
             int radius = ssim.Radius;
 
             List<int> xs = TileLayout.GetStarts(width, tileSize);

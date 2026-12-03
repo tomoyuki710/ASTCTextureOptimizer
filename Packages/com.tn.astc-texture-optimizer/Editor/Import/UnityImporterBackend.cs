@@ -72,7 +72,10 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        /// <summary>全 mip の生データ（GetPixelData を mip 順に連結）の SHA-256（小文字 16 進）。</summary>
+        /// <summary>
+        /// 全 mip の生データ（GetPixelData を mip 順に連結）の SHA-256（小文字 16 進）。
+        /// <see cref="UnityImporterBackend.IsRawHashEnabled"/> が false のとき（既定）は null。
+        /// </summary>
         public string RawSha256 { get; }
     }
 
@@ -94,6 +97,12 @@ namespace AstcTextureOptimizer.Editor
         }
 
         public string WorkingAssetPath { get; }
+
+        /// <summary>
+        /// インポート結果の生データの SHA-256 を計算するか（既定は false）。解析では使わないので計算しない。
+        /// インポート結果どうしをバイト単位で比べたいとき（検証用）だけ true にする。
+        /// </summary>
+        public bool IsRawHashEnabled { get; set; }
 
         /// <summary>非圧縮参照: Android を RGBA32 に明示し、その他の設定は保持する。</summary>
         public ImportedTexture ImportReference()
@@ -141,9 +150,12 @@ namespace AstcTextureOptimizer.Editor
                 throw new InvalidOperationException(Loc.T($"作業コピーの TextureImporter を取得できません: {WorkingAssetPath}", $"Cannot get the TextureImporter of the working copy: {WorkingAssetPath}"));
             }
 
+            MetricsProfiling.Import.Begin();
             ApplySettings(importer, androidSettings, isReadable);
             importer.SaveAndReimport();
+            MetricsProfiling.Import.End();
 
+            MetricsProfiling.ImportRead.Begin();
             Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(WorkingAssetPath);
             if (texture == null)
             {
@@ -157,9 +169,10 @@ namespace AstcTextureOptimizer.Editor
             string sha256 = null;
             if (texture.isReadable)
             {
-                sha256 = ComputeRawSha256(texture, mipBytes);
+                sha256 = ReadMipBytes(texture, mipBytes, IsRawHashEnabled);
             }
 
+            MetricsProfiling.ImportRead.End();
             return new ImportedTexture(label, texture, requestedFormat, requestedQuality, mipBytes, sha256);
         }
 
@@ -181,8 +194,19 @@ namespace AstcTextureOptimizer.Editor
             importer.isReadable = isReadable;
         }
 
-        private static string ComputeRawSha256(Texture2D texture, long[] mipBytes)
+        /// <summary>mip ごとのバイト数を入れる。isHashEnabled のときは、生データの SHA-256 も計算して返す（それ以外は null）。</summary>
+        private static string ReadMipBytes(Texture2D texture, long[] mipBytes, bool isHashEnabled)
         {
+            if (!isHashEnabled)
+            {
+                for (int mip = 0; mip < texture.mipmapCount; mip++)
+                {
+                    mipBytes[mip] = texture.GetPixelData<byte>(mip).Length;
+                }
+
+                return null;
+            }
+
             using (IncrementalHash hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256))
             {
                 for (int mip = 0; mip < texture.mipmapCount; mip++)

@@ -204,6 +204,70 @@ namespace AstcOptimizerDev.Tests
             Assert.IsFalse(table.Mean(3, 0, 3, 2).HasValue);
         }
 
+        [Test]
+        public void SummedAreaTable_MatchesSequentialConstruction_Exactly()
+        {
+            // 並列で作る合計テーブルが、1 つのループで順に作った場合と、最後の桁まで同じ値になること。
+            // 負の値（SSIM のマップに出る）と、幅や高さが 1 の画像も含める。
+            int[][] sizes = { new[] { 1, 1 }, new[] { 1, 37 }, new[] { 37, 1 }, new[] { 5, 3 }, new[] { 67, 41 }, new[] { 300, 129 } };
+            System.Random random = new System.Random(12345);
+            foreach (int[] size in sizes)
+            {
+                int width = size[0];
+                int height = size[1];
+                float[] values = new float[width * height];
+                for (int i = 0; i < values.Length; i++)
+                {
+                    values[i] = (float)((random.NextDouble() * 2.0) - 0.5);
+                }
+
+                int stride = width + 1;
+                double[] expected = new double[stride * (height + 1)];
+                for (int y = 0; y < height; y++)
+                {
+                    double rowSum = 0;
+                    for (int x = 0; x < width; x++)
+                    {
+                        rowSum += values[(y * width) + x];
+                        expected[((y + 1) * stride) + x + 1] = expected[(y * stride) + x + 1] + rowSum;
+                    }
+                }
+
+                SummedAreaTable table = new SummedAreaTable(values, width, height);
+                for (int y1 = 1; y1 <= height; y1++)
+                {
+                    for (int x1 = 1; x1 <= width; x1++)
+                    {
+                        // 原点からの矩形の平均は、テーブルの値そのものを面積で割ったもの。
+                        double expectedMean = expected[(y1 * stride) + x1] / (x1 * (double)y1);
+                        Assert.AreEqual(expectedMean, table.Mean(0, 0, x1, y1).Value, $"{width}x{height} ({x1},{y1})");
+                    }
+                }
+            }
+        }
+
+        [Test]
+        public void PercentileHistogram_AddIndices_EqualsAdd()
+        {
+            PercentileHistogram one = new PercentileHistogram(0.001, 100);
+            PercentileHistogram batch = new PercentileHistogram(0.001, 100);
+            System.Random random = new System.Random(6789);
+            int[] indices = new int[5000];
+            for (int i = 0; i < indices.Length; i++)
+            {
+                // 範囲の外（負の値と、上限を超える値）も入れる。
+                float value = (float)((random.NextDouble() * 130.0) - 10.0);
+                one.Add(value);
+                indices[i] = batch.GetIndex(value);
+            }
+
+            batch.AddIndices(indices);
+            foreach (double percentile in new[] { 0.01, 0.5, 0.95, 0.99, 1.0 })
+            {
+                Assert.AreEqual(one.GetPercentile(percentile), batch.GetPercentile(percentile), $"percentile {percentile}");
+            }
+        }
+
         private static MipColorMetrics Evaluate(DecodedMip reference, DecodedMip candidate)
         {
             return ColorMetrics.Evaluate(PreparedColorImage.FromOpaque(reference), PreparedColorImage.FromOpaque(candidate), 0, Parameters);

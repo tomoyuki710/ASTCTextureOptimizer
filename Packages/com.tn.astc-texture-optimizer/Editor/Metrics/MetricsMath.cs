@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Threading.Tasks;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -21,10 +22,26 @@ namespace AstcTextureOptimizer.Editor
 
         public void Add(double value)
         {
-            int index = (int)Math.Ceiling((value / _resolution) - 1e-9);
-            index = Math.Max(0, Math.Min(_counts.Length - 1, index));
-            _counts[index]++;
+            _counts[GetIndex(value)]++;
             _total++;
+        }
+
+        /// <summary>値が入る区間の番号。状態を変えないので、並列のループの中から呼べる。</summary>
+        public int GetIndex(double value)
+        {
+            int index = (int)Math.Ceiling((value / _resolution) - 1e-9);
+            return Math.Max(0, Math.Min(_counts.Length - 1, index));
+        }
+
+        /// <summary><see cref="GetIndex"/> で求めた区間の番号をまとめて数える。</summary>
+        public void AddIndices(int[] indices)
+        {
+            foreach (int index in indices)
+            {
+                _counts[index]++;
+            }
+
+            _total += indices.Length;
         }
 
         /// <param name="percentile">0..1（例: 0.99）。</param>
@@ -64,15 +81,40 @@ namespace AstcTextureOptimizer.Editor
             Height = height;
             _stride = width + 1;
             _table = new double[_stride * (height + 1)];
-            for (int y = 0; y < height; y++)
+            double[] table = _table;
+            int stride = _stride;
+
+            // 要素ごとの計算（行の中を左から順に足した値に、上の行の値を足す）は、1 つのループで作る場合と同じ。
+            // 1. 行ごとの累積。行は互いに独立なので並列にできる。
+            Parallel.For(0, height, y =>
             {
                 double rowSum = 0;
+                int source = y * width;
+                int target = ((y + 1) * stride) + 1;
                 for (int x = 0; x < width; x++)
                 {
-                    rowSum += values[(y * width) + x];
-                    _table[((y + 1) * _stride) + x + 1] = _table[(y * _stride) + x + 1] + rowSum;
+                    rowSum += values[source + x];
+                    table[target + x] = rowSum;
                 }
-            }
+            });
+
+            // 2. 上の行を足す。行は上から順に処理する必要があるので、列の範囲ごとに並列にする。
+            int chunkCount = Math.Max(1, Math.Min(width, Environment.ProcessorCount));
+            int chunkWidth = (width + chunkCount - 1) / chunkCount;
+            Parallel.For(0, chunkCount, chunk =>
+            {
+                int start = chunk * chunkWidth;
+                int end = Math.Min(width, start + chunkWidth);
+                for (int y = 0; y < height; y++)
+                {
+                    int above = (y * stride) + 1;
+                    int target = ((y + 1) * stride) + 1;
+                    for (int x = start; x < end; x++)
+                    {
+                        table[target + x] = table[above + x] + table[target + x];
+                    }
+                }
+            });
         }
 
         public int Width { get; }

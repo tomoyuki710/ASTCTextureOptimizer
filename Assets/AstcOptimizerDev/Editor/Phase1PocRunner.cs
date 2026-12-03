@@ -143,7 +143,7 @@ namespace AstcOptimizerDev
             Dictionary<string, string> sessionHashes = new Dictionary<string, string>();
             using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
             {
-                UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot);
+                UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot) { IsRawHashEnabled = true };
 
                 // 現行版（設定の等価性も確認）。
                 ImportedTexture current = backend.ImportCurrent();

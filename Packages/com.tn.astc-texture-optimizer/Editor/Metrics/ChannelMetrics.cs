@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -40,10 +41,23 @@ namespace AstcTextureOptimizer.Editor
                 TileSize = tileSize,
             };
 
+            // チャンネルは互いに独立なので並列で評価し、結果はチャンネルの順にまとめる（最悪のタイルの選び方は変えない）。
+            ChannelErrorMetrics[] channelResults = new ChannelErrorMetrics[ChannelCount];
+            int[] tileXs = new int[ChannelCount];
+            int[] tileYs = new int[ChannelCount];
+            Parallel.For(0, ChannelCount, channel =>
+            {
+                channelResults[channel] = EvaluateChannel(reference, candidate, channel, tileSize, out int x, out int y);
+                tileXs[channel] = x;
+                tileYs[channel] = y;
+            });
+
             double worstTileMae = -1;
             for (int channel = 0; channel < ChannelCount; channel++)
             {
-                ChannelErrorMetrics channelMetrics = EvaluateChannel(reference, candidate, channel, tileSize, out int tileX, out int tileY);
+                ChannelErrorMetrics channelMetrics = channelResults[channel];
+                int tileX = tileXs[channel];
+                int tileY = tileYs[channel];
                 metrics.Channels.Add(channelMetrics);
                 bool isWorse = channelMetrics.MaxTileMae.HasValue && channelMetrics.MaxTileMae.Value > worstTileMae;
                 if (isWorse)

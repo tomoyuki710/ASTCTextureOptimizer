@@ -10,6 +10,7 @@ namespace AstcTextureOptimizer.Editor
     public sealed class PreparedColorImage
     {
         private float[] _gradient;
+        private SummedAreaTable _gradientTable;
 
         private PreparedColorImage(int width, int height)
         {
@@ -50,6 +51,7 @@ namespace AstcTextureOptimizer.Editor
         {
             PreparedColorImage image = new PreparedColorImage(mip.Width, mip.Height);
             byte[] rgba = mip.Rgba32;
+            MetricsProfiling.PrepareColor.Begin();
             Parallel.For(0, mip.Height, row =>
             {
                 for (int column = 0; column < mip.Width; column++)
@@ -67,6 +69,7 @@ namespace AstcTextureOptimizer.Editor
                 }
             });
 
+            MetricsProfiling.PrepareColor.End();
             return image;
         }
 
@@ -79,6 +82,7 @@ namespace AstcTextureOptimizer.Editor
             PreparedColorImage image = new PreparedColorImage(mip.Width, mip.Height);
             byte[] rgba = mip.Rgba32;
             double background = ColorSpaceConversion.SrgbByteToLinear(backgroundSrgb);
+            MetricsProfiling.PrepareColor.Begin();
             Parallel.For(0, mip.Height, row =>
             {
                 for (int column = 0; column < mip.Width; column++)
@@ -101,6 +105,7 @@ namespace AstcTextureOptimizer.Editor
                 }
             });
 
+            MetricsProfiling.PrepareColor.End();
             return image;
         }
 
@@ -112,20 +117,36 @@ namespace AstcTextureOptimizer.Editor
                 return _gradient;
             }
 
+            MetricsProfiling.Gradient.Begin();
             float[] gradient = new float[Width * Height];
-            for (int row = 0; row < Height; row++)
+            int width = Width;
+            int height = Height;
+            float[] luma = Luma;
+            Parallel.For(0, height, row =>
             {
-                for (int column = 0; column < Width; column++)
+                for (int column = 0; column < width; column++)
                 {
-                    int index = (row * Width) + column;
-                    float dx = column + 1 < Width ? Math.Abs(Luma[index + 1] - Luma[index]) : 0f;
-                    float dy = row + 1 < Height ? Math.Abs(Luma[index + Width] - Luma[index]) : 0f;
+                    int index = (row * width) + column;
+                    float dx = column + 1 < width ? Math.Abs(luma[index + 1] - luma[index]) : 0f;
+                    float dy = row + 1 < height ? Math.Abs(luma[index + width] - luma[index]) : 0f;
                     gradient[index] = dx + dy;
                 }
-            }
+            });
 
             _gradient = gradient;
+            MetricsProfiling.Gradient.End();
             return _gradient;
+        }
+
+        /// <summary>勾配の合計テーブル。この画像だけで決まるので、最初の 1 回だけ作って使い回す。</summary>
+        public SummedAreaTable GetGradientTable()
+        {
+            if (_gradientTable == null)
+            {
+                _gradientTable = new SummedAreaTable(GetGradient(), Width, Height);
+            }
+
+            return _gradientTable;
         }
 
         private void Store(int index, double encodedRed, double encodedGreen, double encodedBlue, double linearRed, double linearGreen, double linearBlue)

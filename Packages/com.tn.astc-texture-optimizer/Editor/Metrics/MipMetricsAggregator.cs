@@ -122,12 +122,18 @@ namespace AstcTextureOptimizer.Editor
 
                 if (reference.Usage == TextureUsage.NormalMap)
                 {
+                    MetricsProfiling.NormalDecode.Begin();
                     DecodedNormals candidateNormals = NormalDecoding.Decode(candidateMip, reference.NormalEncoding);
+                    MetricsProfiling.NormalDecode.End();
+                    MetricsProfiling.Normal.Begin();
                     metrics.NormalMips.Add(NormalMetrics.Evaluate(reference.Normals[mip], candidateNormals, mip, reference.Parameters));
+                    MetricsProfiling.Normal.End();
                 }
                 else if (reference.Usage == TextureUsage.LinearData)
                 {
+                    MetricsProfiling.Channel.Begin();
                     metrics.ChannelMips.Add(ChannelMetrics.Evaluate(referenceMip, candidateMip, mip, reference.Parameters));
+                    MetricsProfiling.Channel.End();
                 }
                 else if (reference.Usage == TextureUsage.ColorWithAlpha)
                 {

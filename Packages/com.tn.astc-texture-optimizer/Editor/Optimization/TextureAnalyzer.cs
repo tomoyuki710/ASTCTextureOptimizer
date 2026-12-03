@@ -205,7 +205,10 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         private static IEnumerable<string> AnalyzeSteps(OptimizationResult result, TextureAnalysisSettings settings, CancellationToken cancellationToken)
         {
-            if (!TryPrepare(result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot, out TextureUsage settingsUsage))
+            MetricsProfiling.Setup.Begin();
+            bool isPrepared = TryPrepare(result, out AndroidEnvironmentReport environment, out AndroidImportSnapshot snapshot, out TextureUsage settingsUsage);
+            MetricsProfiling.Setup.End();
+            if (!isPrepared)
             {
                 yield break;
             }

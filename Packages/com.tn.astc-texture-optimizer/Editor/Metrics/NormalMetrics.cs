@@ -1,4 +1,5 @@
 using System;
+using System.Threading.Tasks;
 using UnityEditor;
 
 namespace AstcTextureOptimizer.Editor
@@ -41,45 +42,60 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public static DecodedNormals Decode(DecodedMip mip, NormalMapEncoding encoding)
         {
-            int count = mip.Width * mip.Height;
+            int width = mip.Width;
+            int height = mip.Height;
+            int count = width * height;
             byte[] rgba = mip.Rgba32;
             float[] vectors = new float[count * 3];
             bool[] isValid = new bool[count];
-            int invalidCount = 0;
-            for (int i = 0; i < count; i++)
+            int[] rowInvalidCounts = new int[height];
+            Parallel.For(0, height, row =>
             {
-                int offset = i * 4;
-                float x;
-                float y;
-                float z;
-                if (encoding == NormalMapEncoding.DXT5nm)
+                int rowInvalidCount = 0;
+                int rowEnd = (row + 1) * width;
+                for (int i = row * width; i < rowEnd; i++)
                 {
-                    x = (rgba[offset + 3] / 255f * 2f) - 1f;
-                    y = (rgba[offset + 1] / 255f * 2f) - 1f;
-                    float lengthSquared = Math.Min(1f, (x * x) + (y * y));
-                    z = (float)Math.Sqrt(1f - lengthSquared);
-                }
-                else
-                {
-                    x = (rgba[offset] / 255f * 2f) - 1f;
-                    y = (rgba[offset + 1] / 255f * 2f) - 1f;
-                    z = (rgba[offset + 2] / 255f * 2f) - 1f;
+                    int offset = i * 4;
+                    float x;
+                    float y;
+                    float z;
+                    if (encoding == NormalMapEncoding.DXT5nm)
+                    {
+                        x = (rgba[offset + 3] / 255f * 2f) - 1f;
+                        y = (rgba[offset + 1] / 255f * 2f) - 1f;
+                        float lengthSquared = Math.Min(1f, (x * x) + (y * y));
+                        z = (float)Math.Sqrt(1f - lengthSquared);
+                    }
+                    else
+                    {
+                        x = (rgba[offset] / 255f * 2f) - 1f;
+                        y = (rgba[offset + 1] / 255f * 2f) - 1f;
+                        z = (rgba[offset + 2] / 255f * 2f) - 1f;
+                    }
+
+                    float length = (float)Math.Sqrt((x * x) + (y * y) + (z * z));
+                    if (length < MinimumLength)
+                    {
+                        rowInvalidCount++;
+                        continue;
+                    }
+
+                    isValid[i] = true;
+                    vectors[i * 3] = x / length;
+                    vectors[(i * 3) + 1] = y / length;
+                    vectors[(i * 3) + 2] = z / length;
                 }
 
-                float length = (float)Math.Sqrt((x * x) + (y * y) + (z * z));
-                if (length < MinimumLength)
-                {
-                    invalidCount++;
-                    continue;
-                }
+                rowInvalidCounts[row] = rowInvalidCount;
+            });
 
-                isValid[i] = true;
-                vectors[i * 3] = x / length;
-                vectors[(i * 3) + 1] = y / length;
-                vectors[(i * 3) + 2] = z / length;
+            int invalidCount = 0;
+            foreach (int rowInvalidCount in rowInvalidCounts)
+            {
+                invalidCount += rowInvalidCount;
             }
 
-            return new DecodedNormals(mip.Width, mip.Height, vectors, isValid, invalidCount);
+            return new DecodedNormals(width, height, vectors, isValid, invalidCount);
         }
 
         /// <summary>
@@ -213,19 +229,33 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public static float[] ComputeAngles(DecodedNormals reference, DecodedNormals candidate, out int invalidCount)
         {
-            int count = reference.Width * reference.Height;
-            float[] angles = new float[count];
-            invalidCount = 0;
-            for (int i = 0; i < count; i++)
+            int width = reference.Width;
+            int height = reference.Height;
+            float[] angles = new float[width * height];
+            int[] rowInvalidCounts = new int[height];
+            Parallel.For(0, height, row =>
             {
-                bool isValid = reference.IsValid[i] && candidate.IsValid[i];
-                if (!isValid)
+                int rowInvalidCount = 0;
+                int rowEnd = (row + 1) * width;
+                for (int i = row * width; i < rowEnd; i++)
                 {
-                    invalidCount++;
-                    continue;
+                    bool isValid = reference.IsValid[i] && candidate.IsValid[i];
+                    if (!isValid)
+                    {
+                        rowInvalidCount++;
+                        continue;
+                    }
+
+                    angles[i] = (float)Angle(reference.Vectors, candidate.Vectors, i * 3);
                 }
 
-                angles[i] = (float)Angle(reference.Vectors, candidate.Vectors, i * 3);
+                rowInvalidCounts[row] = rowInvalidCount;
+            });
+
+            invalidCount = 0;
+            foreach (int rowInvalidCount in rowInvalidCounts)
+            {
+                invalidCount += rowInvalidCount;
             }
 
             return angles;

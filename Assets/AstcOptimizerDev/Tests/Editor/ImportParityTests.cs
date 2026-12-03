@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.IO;
 using System.Security.Cryptography;
 using AstcTextureOptimizer.Editor;
@@ -58,6 +59,30 @@ namespace AstcOptimizerDev.Tests
         }
 
         [Test]
+        public void RawHash_IsComputedOnlyWhenEnabled()
+        {
+            AndroidImportSnapshot snapshot = AndroidImportSnapshot.Capture(AssetDatabase.AssetPathToGUID(MainTexturePath));
+            using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
+            {
+                UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot);
+                CompressionCandidate candidate = new CompressionCandidate(AstcBlockFormat.Astc6x6, CompressorQuality.Normal);
+
+                // 既定では計算しない（解析では使わないため）。バイト数は、どちらの場合も同じ値が入る。
+                ImportedTexture withoutHash = backend.ImportCandidate(candidate);
+                Assert.IsNull(withoutHash.RawSha256);
+                long expectedBytes = AstcMemoryEstimator.CalculateTotalBytes(withoutHash.Width, withoutHash.Height, withoutHash.MipCount, candidate.Format);
+                Assert.AreEqual(expectedBytes, withoutHash.TotalBytes);
+                List<long> bytesWithoutHash = new List<long>(withoutHash.MipByteCounts);
+
+                backend.IsRawHashEnabled = true;
+                ImportedTexture withHash = backend.ImportCandidate(candidate);
+                Assert.IsNotNull(withHash.RawSha256);
+                Assert.AreEqual(64, withHash.RawSha256.Length);
+                CollectionAssert.AreEqual(bytesWithoutHash, withHash.MipByteCounts);
+            }
+        }
+
+        [Test]
         public void CurrentImport_EqualsExplicitCandidateWithEffectiveSettings()
         {
             AndroidImportSnapshot snapshot = AndroidImportSnapshot.Capture(AssetDatabase.AssetPathToGUID(MainTexturePath));
@@ -65,7 +90,7 @@ namespace AstcOptimizerDev.Tests
 
             using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
             {
-                UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot);
+                UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot) { IsRawHashEnabled = true };
                 string currentHash = backend.ImportCurrent().RawSha256;
                 CompressionCandidate equivalent = new CompressionCandidate(effectiveFormat, (CompressorQuality)snapshot.EffectiveCompressionQuality);
                 string candidateHash = backend.ImportCandidate(equivalent).RawSha256;

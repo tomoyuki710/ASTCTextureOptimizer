@@ -30,6 +30,7 @@ namespace AstcTextureOptimizer.Editor
             byte[] referenceRgba = reference.Rgba32;
             byte[] candidateRgba = candidate.Rgba32;
 
+            MetricsProfiling.Alpha.Begin();
             long[] errorCounts = new long[256];
             float[] errors = new float[count];
             long errorSum = 0;
@@ -76,6 +77,7 @@ namespace AstcTextureOptimizer.Editor
                 metrics.Cutoffs.Add(EvaluateCutoff(referenceRgba, candidateRgba, count, cutoff));
             }
 
+            MetricsProfiling.Alpha.End();
             for (int i = 0; i < parameters.CompositeBackgrounds.Length; i++)
             {
                 byte background = parameters.CompositeBackgrounds[i];
