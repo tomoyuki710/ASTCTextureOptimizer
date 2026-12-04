@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.1] - 2026-12-04
+
+### Fixed
+- The comparison window showed no image and raised "Texture has out of range width" for Cube textures whose face is 4096 or larger, because the six faces placed side by side exceeded the maximum texture size (16384). The display textures are now split per face and drawn side by side. The appearance is unchanged, except that with Bilinear filtering the colors of adjacent faces no longer blend at the face borders of such large Cube textures.
+
 ## [1.2.0] - 2026-12-04
 
 ### Added
