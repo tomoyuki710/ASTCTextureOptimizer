@@ -1,5 +1,12 @@
 # Changelog
 
+## [1.2.0] - 2026-12-04
+
+### Added
+- Cube textures such as skyboxes (Texture Shape: Cube, Texture Type: Default) can now be analyzed, compared, applied and reverted. The six faces are evaluated as one image placed side by side, the size shown is the size of one face, and the memory is the total of the six faces.
+- HDR images (EXR, HDR) can now be analyzed, for 2D and Cube, when the current Android format is ASTC (Unity's default, which stores HDR values with the RGBM encoding) or ASTC HDR. The texture is decoded back to HDR values and measured at several exposures chosen from its brightness, and the judgment uses the worst value. Candidates are searched only within the same family as the current format (ASTC or ASTC HDR). HDR images with sRGB off, or in a project whose color space is Gamma, are still not applicable.
+- The comparison window has an "Exposure" selector for HDR textures. It opens at the exposure with the largest degradation.
+
 ## [1.1.3] - 2026-12-04
 
 ### Changed
