@@ -41,10 +41,10 @@ If a requirement is not met, the reason is shown in red at the top of the analys
 https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer
 ```
 
-This URL installs the latest version (the main branch). To pin a version, add `#` and a version tag to the end of the URL (for example, `#v1.2.0`). The list of tags is on [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags).
+This URL installs the latest version (the main branch). To pin a version, add `#` and a version tag to the end of the URL (for example, `#v1.2.1`). The list of tags is on [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags).
 
 ```
-https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer#v1.2.0
+https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer#v1.2.1
 ```
 
 To keep the temporary folder that is created only during analysis out of Git, we recommend adding the following two lines to your project's `.gitignore`.
