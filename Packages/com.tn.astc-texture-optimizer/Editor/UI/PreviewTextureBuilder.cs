@@ -21,8 +21,15 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>法線の差分で赤になる角度（度）。</summary>
         private const double NormalHeatMaxAngle = 10.0;
 
+        /// <summary>色の差分で、アルファ付きの画素を合成する背景（sRGB の中間灰）。</summary>
+        private const byte HeatmapBackground = 128;
+
         /// <summary>データ用テクスチャの差分で赤になる誤差（0..1）。</summary>
         private const double ChannelHeatMaxError = 0.1;
+
+        /// <summary>差分の色（黒 → 青 → 緑 → 黄 → 赤）と、その色になる段階。</summary>
+        private static readonly Color[] HeatStops = { Color.black, Color.blue, Color.green, Color.yellow, Color.red };
+        private static readonly double[] HeatPositions = { 0, 1, 2, 3, 5 };
 
         /// <summary>
         /// 背景（Checker など）を使う用途か。アルファを透明さとして扱うのは、アルファ付きの色だけ。
@@ -115,21 +122,23 @@ namespace AstcTextureOptimizer.Editor
                 return BuildScaledHeatmap(a.Width, a.Height, index => MaxChannelError(rgbaA, rgbaB, index * 4) / ChannelHeatMaxError, filter, faceCount);
             }
 
-            PreparedColorImage preparedA = PreparedColorImage.FromComposite(a, 128);
-            PreparedColorImage preparedB = PreparedColorImage.FromComposite(b, 128);
-            byte[] pixels = new byte[a.Rgba32.Length];
+            // 画像全体の前処理（PreparedColorImage）は作らない。差分に要るのは Lab だけで、面が 4096 の Cube（約 1 億画素）では
+            // 左右の前処理の配列だけで約 5.6 GB になるため。画素ごとに同じ値（中間灰に合成した Lab）を計算する。
+            byte[] sourceA = a.Rgba32;
+            byte[] sourceB = b.Rgba32;
+            double background = ColorSpaceConversion.SrgbByteToLinear(HeatmapBackground);
+            byte[] pixels = new byte[sourceA.Length];
             int width = a.Width;
 
             Parallel.For(0, a.Height, row =>
             {
                 for (int column = 0; column < width; column++)
                 {
-                    int index = (row * width) + column;
-                    double deltaE = DeltaE2000.Compute(
-                        preparedA.Lightness[index], preparedA.A[index], preparedA.B[index],
-                        preparedB.Lightness[index], preparedB.A[index], preparedB.B[index]);
+                    int offset = ((row * width) + column) * 4;
+                    PreparedColorImage.ComputeCompositeLab(sourceA, offset, background, out float lightnessA, out float labAOfA, out float labBOfA);
+                    PreparedColorImage.ComputeCompositeLab(sourceB, offset, background, out float lightnessB, out float labAOfB, out float labBOfB);
+                    double deltaE = DeltaE2000.Compute(lightnessA, labAOfA, labBOfA, lightnessB, labAOfB, labBOfB);
                     Color32 color = HeatColor(deltaE);
-                    int offset = index * 4;
                     pixels[offset] = color.r;
                     pixels[offset + 1] = color.g;
                     pixels[offset + 2] = color.b;
@@ -174,8 +183,9 @@ namespace AstcTextureOptimizer.Editor
 
         public static Color32 HeatColor(double deltaE)
         {
-            Color[] stops = { Color.black, Color.blue, Color.green, Color.yellow, Color.red };
-            double[] positions = { 0, 1, 2, 3, 5 };
+            // 配列は使い回す。1 画素ごとに作ると、大きい画像（面が 4096 の Cube で約 1 億画素）で割り当てが膨大になり、極端に遅くなる。
+            Color[] stops = HeatStops;
+            double[] positions = HeatPositions;
             if (deltaE >= positions[positions.Length - 1])
             {
                 return stops[stops.Length - 1];

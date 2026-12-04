@@ -167,6 +167,51 @@ namespace AstcOptimizerDev.Tests
             Assert.AreEqual(top.yMax, bottom.yMin, EdgeTolerance);
         }
 
+        [Test]
+        public void BuildHeatmap_Color_MatchesPreparedImageResult()
+        {
+            // 差分は画像全体の前処理（PreparedColorImage）を作らずに計算する。前処理を使った今までの計算と、全画素で同じ色になること。
+            // アルファ付きの画素（中間灰に合成）と、同じ画素（差 0）も含める。
+            DecodedMip a = TestImages.Create(64, 48, (x, y) => ((byte)(x * 4), (byte)(y * 5), (byte)(x + y), (byte)(255 - (x * 3))));
+            DecodedMip b = TestImages.Create(64, 48, (x, y) => ((byte)((x * 4) + (y % 7)), (byte)((y * 5) + (x % 5)), (byte)(x + y + (x % 3)), (byte)(255 - (x * 3) + (y % 2))));
+            PreparedColorImage preparedA = PreparedColorImage.FromComposite(a, 128);
+            PreparedColorImage preparedB = PreparedColorImage.FromComposite(b, 128);
+
+            PreviewTexture heatmap = PreviewTextureBuilder.BuildHeatmap(a, b, PreviewFilter.Point, TextureUsage.ColorWithAlpha);
+            try
+            {
+                Color32[] actual = heatmap.Tiles[0].Texture.GetPixels32();
+                int colored = 0;
+                for (int index = 0; index < actual.Length; index++)
+                {
+                    double deltaE = DeltaE2000.Compute(
+                        preparedA.Lightness[index], preparedA.A[index], preparedA.B[index],
+                        preparedB.Lightness[index], preparedB.A[index], preparedB.B[index]);
+                    Color32 expected = PreviewTextureBuilder.HeatColor(deltaE);
+                    Assert.AreEqual(new Color32(expected.r, expected.g, expected.b, 255), actual[index], $"画素 {index}");
+                    colored += deltaE > 0.0 ? 1 : 0;
+                }
+
+                Assert.Greater(colored, actual.Length / 2, "差のある画素が十分にある（比較になっている）");
+            }
+            finally
+            {
+                heatmap.Destroy();
+            }
+        }
+
+        [Test]
+        public void HeatColor_Stops()
+        {
+            Assert.AreEqual((Color32)Color.black, PreviewTextureBuilder.HeatColor(0.0));
+            Assert.AreEqual((Color32)Color.blue, PreviewTextureBuilder.HeatColor(1.0));
+            Assert.AreEqual((Color32)Color.green, PreviewTextureBuilder.HeatColor(2.0));
+            Assert.AreEqual((Color32)Color.yellow, PreviewTextureBuilder.HeatColor(3.0));
+            Assert.AreEqual((Color32)Color.red, PreviewTextureBuilder.HeatColor(5.0));
+            Assert.AreEqual((Color32)Color.red, PreviewTextureBuilder.HeatColor(100.0));
+            Assert.AreEqual((Color32)Color.Lerp(Color.yellow, Color.red, 0.5f), PreviewTextureBuilder.HeatColor(4.0));
+        }
+
         private static void AssertCoversWithoutOverlap(RectInt[] tiles, int width, int height, int maxSize)
         {
             int[] counts = new int[width * height];

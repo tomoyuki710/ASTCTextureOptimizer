@@ -109,6 +109,25 @@ namespace AstcTextureOptimizer.Editor
             return image;
         }
 
+        /// <summary>
+        /// 1 画素だけを、単色背景にアルファ合成して CIELAB にする。<see cref="FromComposite"/> が配列に入れる値と同じ（float に丸めた値）。
+        /// 画像全体の配列を作らずに色の差だけを求めるとき（差分ヒートマップ）に使う。
+        /// </summary>
+        /// <param name="offset">画素の先頭（R）の位置。</param>
+        /// <param name="backgroundLinear">背景の線形の値（<see cref="ColorSpaceConversion.SrgbByteToLinear"/>）。</param>
+        public static void ComputeCompositeLab(byte[] rgba, int offset, double backgroundLinear, out float lightness, out float a, out float b)
+        {
+            double alpha = rgba[offset + 3] / 255.0;
+            double inverse = 1.0 - alpha;
+            double red = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset]) * alpha) + (backgroundLinear * inverse);
+            double green = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 1]) * alpha) + (backgroundLinear * inverse);
+            double blue = (ColorSpaceConversion.SrgbByteToLinear(rgba[offset + 2]) * alpha) + (backgroundLinear * inverse);
+            ColorSpaceConversion.LinearRgbToLab(red, green, blue, out double labLightness, out double labA, out double labB);
+            lightness = (float)labLightness;
+            a = (float)labA;
+            b = (float)labB;
+        }
+
         /// <summary>輝度の勾配 |dx| + |dy|（前進差分、端は 0）。高エッジタイルの検出に使う。</summary>
         public float[] GetGradient()
         {
