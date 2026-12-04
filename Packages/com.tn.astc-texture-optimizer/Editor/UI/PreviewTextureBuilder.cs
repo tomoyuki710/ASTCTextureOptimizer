@@ -7,7 +7,7 @@ namespace AstcTextureOptimizer.Editor
 {
     /// <summary>
     /// 比較ペインの表示用テクスチャを作る（mip なし・事前リサイズなし）。左右に同じ条件を適用するため、同じ引数で呼ぶこと。
-    /// 作成したテクスチャは呼び出し側が DestroyImmediate で破棄する。
+    /// 作成したテクスチャは呼び出し側が <see cref="PreviewTexture.Destroy"/> で破棄する。
     /// </summary>
     public static class PreviewTextureBuilder
     {
@@ -39,12 +39,12 @@ namespace AstcTextureOptimizer.Editor
         /// RGB の表示テクスチャは元の色空間（sRGB/Linear）に合わせる。
         /// 法線（<see cref="PreviewChannel.Normal"/>）は、法線マップのときだけ復号した法線を n×0.5+0.5 の色で表示する（左右とも同じ復号）。
         /// </summary>
-        public static Texture2D BuildDisplay(DecodedMip mip, bool isSrgb, PreviewChannel channel, PreviewBackground background, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm)
+        public static PreviewTexture BuildDisplay(DecodedMip mip, bool isSrgb, PreviewChannel channel, PreviewBackground background, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm, int faceCount = 1)
         {
             if (channel == PreviewChannel.Normal && usage == TextureUsage.NormalMap)
             {
                 byte[] normalPixels = NormalDecoding.ToDisplayRgba(NormalDecoding.Decode(mip, normalEncoding));
-                return CreateTexture(mip.Width, mip.Height, normalPixels, true, filter);
+                return CreateTexture(mip.Width, mip.Height, normalPixels, true, filter, faceCount);
             }
 
             if (channel == PreviewChannel.Normal)
@@ -87,7 +87,7 @@ namespace AstcTextureOptimizer.Editor
             });
 
             bool isLinearTexture = !isRgb || !isSrgb;
-            return CreateTexture(mip.Width, mip.Height, pixels, isLinearTexture, filter);
+            return CreateTexture(mip.Width, mip.Height, pixels, isLinearTexture, filter, faceCount);
         }
 
         /// <summary>
@@ -95,7 +95,7 @@ namespace AstcTextureOptimizer.Editor
         /// 色: ΔE2000（アルファ付きは中間灰に合成して比較。5 以上で赤）。法線マップ: 法線の角度差（10 度以上で赤）。
         /// データ用テクスチャ: R・G・B・A の格納値の誤差の最大（0.1 以上で赤）。
         /// </summary>
-        public static Texture2D BuildHeatmap(DecodedMip a, DecodedMip b, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm)
+        public static PreviewTexture BuildHeatmap(DecodedMip a, DecodedMip b, PreviewFilter filter, TextureUsage usage = TextureUsage.Color, NormalMapEncoding normalEncoding = NormalMapEncoding.DXT5nm, int faceCount = 1)
         {
             if (a.Width != b.Width || a.Height != b.Height)
             {
@@ -105,14 +105,14 @@ namespace AstcTextureOptimizer.Editor
             if (usage == TextureUsage.NormalMap)
             {
                 float[] angles = NormalMetrics.ComputeAngles(NormalDecoding.Decode(a, normalEncoding), NormalDecoding.Decode(b, normalEncoding), out _);
-                return BuildScaledHeatmap(a.Width, a.Height, index => angles[index] / NormalHeatMaxAngle, filter);
+                return BuildScaledHeatmap(a.Width, a.Height, index => angles[index] / NormalHeatMaxAngle, filter, faceCount);
             }
 
             if (usage == TextureUsage.LinearData)
             {
                 byte[] rgbaA = a.Rgba32;
                 byte[] rgbaB = b.Rgba32;
-                return BuildScaledHeatmap(a.Width, a.Height, index => MaxChannelError(rgbaA, rgbaB, index * 4) / ChannelHeatMaxError, filter);
+                return BuildScaledHeatmap(a.Width, a.Height, index => MaxChannelError(rgbaA, rgbaB, index * 4) / ChannelHeatMaxError, filter, faceCount);
             }
 
             PreparedColorImage preparedA = PreparedColorImage.FromComposite(a, 128);
@@ -137,11 +137,11 @@ namespace AstcTextureOptimizer.Editor
                 }
             });
 
-            return CreateTexture(a.Width, a.Height, pixels, false, filter);
+            return CreateTexture(a.Width, a.Height, pixels, false, filter, faceCount);
         }
 
         /// <param name="normalized">画素の差を 0..1（1 で赤）にする関数。</param>
-        private static Texture2D BuildScaledHeatmap(int width, int height, Func<int, double> normalized, PreviewFilter filter)
+        private static PreviewTexture BuildScaledHeatmap(int width, int height, Func<int, double> normalized, PreviewFilter filter, int faceCount)
         {
             byte[] pixels = new byte[width * height * 4];
             Parallel.For(0, height, row =>
@@ -158,7 +158,7 @@ namespace AstcTextureOptimizer.Editor
                 }
             });
 
-            return CreateTexture(width, height, pixels, false, filter);
+            return CreateTexture(width, height, pixels, false, filter, faceCount);
         }
 
         private static double MaxChannelError(byte[] a, byte[] b, int offset)
@@ -256,18 +256,10 @@ namespace AstcTextureOptimizer.Editor
             }
         }
 
-        private static Texture2D CreateTexture(int width, int height, byte[] pixels, bool isLinear, PreviewFilter filter)
+        /// <summary>Texture2D の上限を超える画像（面が大きい Cube）は、面ごとに分けたテクスチャにする。</summary>
+        private static PreviewTexture CreateTexture(int width, int height, byte[] pixels, bool isLinear, PreviewFilter filter, int faceCount)
         {
-            Texture2D texture = new Texture2D(width, height, TextureFormat.RGBA32, false, isLinear)
-            {
-                name = "AstcOptimizerPreview",
-                hideFlags = HideFlags.HideAndDontSave,
-                filterMode = filter == PreviewFilter.Point ? FilterMode.Point : FilterMode.Bilinear,
-                wrapMode = TextureWrapMode.Clamp,
-            };
-            texture.SetPixelData(pixels, 0);
-            texture.Apply(false, false);
-            return texture;
+            return PreviewTexture.Create(width, height, pixels, isLinear, filter, faceCount, SystemInfo.maxTextureSize);
         }
     }
 }

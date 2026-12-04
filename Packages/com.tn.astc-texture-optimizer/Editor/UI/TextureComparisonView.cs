@@ -32,11 +32,11 @@ namespace AstcTextureOptimizer.Editor
         /// ペインを描く。並べる表示（SideBySide）では全ペインを横に等分して並べ、1 枚表示（Toggle）では表示中の 1 枚だけを描く。
         /// 全ペインで同じ ViewportState と同じペイン寸法を使うので、拡大・移動は連動する。
         /// </summary>
-        /// <param name="textures">ペインごとの表示テクスチャ（2 枚または 3 枚）。</param>
+        /// <param name="textures">ペインごとの表示用の画像（2 枚または 3 枚）。</param>
         /// <param name="labels">ペインごとの名前。</param>
         /// <param name="highlight">枠で示す範囲（画像座標。左下が原点）。null なら枠を描かない。</param>
         /// <returns>表示状態を変えた（再描画が必要）なら true。</returns>
-        public bool Draw(Rect area, IReadOnlyList<Texture> textures, IReadOnlyList<string> labels, int textureWidth, int textureHeight, TextureComparisonViewportState state, RectInt? highlight = null)
+        public bool Draw(Rect area, IReadOnlyList<PreviewTexture> textures, IReadOnlyList<string> labels, int textureWidth, int textureHeight, TextureComparisonViewportState state, RectInt? highlight = null)
         {
             _highlight = highlight;
             float pixelsPerPoint = EditorGUIUtility.pixelsPerPoint;
@@ -98,15 +98,14 @@ namespace AstcTextureOptimizer.Editor
             return rects;
         }
 
-        private static void DrawPane(Rect pane, Vector2 paneSize, Texture texture, string label, int textureWidth, int textureHeight, TextureComparisonViewportState state, float pixelsPerPoint, RectInt? highlight)
+        private static void DrawPane(Rect pane, Vector2 paneSize, PreviewTexture texture, string label, int textureWidth, int textureHeight, TextureComparisonViewportState state, float pixelsPerPoint, RectInt? highlight)
         {
             EditorGUI.DrawRect(pane, new Color(0.16f, 0.16f, 0.16f));
             if (texture != null)
             {
                 Rect imagePixels = state.GetImageRect(textureWidth, textureHeight, paneSize.x, paneSize.y);
-                Rect imagePoints = PixelGrid.PixelsToPoints(imagePixels, pixelsPerPoint);
                 GUI.BeginClip(new Rect(pane.x, pane.y, paneSize.x / pixelsPerPoint, paneSize.y / pixelsPerPoint));
-                GUI.DrawTexture(imagePoints, texture, ScaleMode.StretchToFill, false);
+                DrawTiles(texture, imagePixels, paneSize, textureWidth, textureHeight, pixelsPerPoint);
                 if (highlight.HasValue)
                 {
                     DrawHighlight(imagePixels, highlight.Value, textureWidth, pixelsPerPoint, paneSize / pixelsPerPoint);
@@ -123,6 +122,59 @@ namespace AstcTextureOptimizer.Editor
             Rect labelRect = new Rect(pane.x + 4f, pane.y + 4f, size.x + 8f, height + 2f);
             EditorGUI.DrawRect(labelRect, new Color(0f, 0f, 0f, 0.6f));
             GUI.Label(new Rect(labelRect.x + 4f, labelRect.y + 1f, size.x, height), content, style);
+        }
+
+        /// <summary>
+        /// 画像のうち、1 枚のタイル（画像座標。左下が原点）を描く矩形（ペイン内の物理ピクセル。左上が原点）。
+        /// 画像の外周の辺は、画像全体の矩形の辺をそのまま使う（タイルが 1 枚なら画像全体の矩形と同じになる）。
+        /// タイルどうしの境目の辺は、物理ピクセルの境界にそろえる（隣のタイルと同じ値になり、隙間も重なりも出ない）。
+        /// </summary>
+        /// <param name="imagePixels">画像全体を描く矩形（ペイン内の物理ピクセル）。</param>
+        public static Rect GetTileRect(Rect imagePixels, RectInt tile, int textureWidth, int textureHeight)
+        {
+            bool isWholeWidth = tile.xMin <= 0 && tile.xMax >= textureWidth;
+            bool isWholeHeight = tile.yMin <= 0 && tile.yMax >= textureHeight;
+            if (isWholeWidth && isWholeHeight)
+            {
+                return imagePixels;
+            }
+
+            float xMin = GetTileEdge(imagePixels.xMin, imagePixels.xMax, tile.xMin, textureWidth);
+            float xMax = GetTileEdge(imagePixels.xMin, imagePixels.xMax, tile.xMax, textureWidth);
+
+            // 画像座標は下が 0、描画の座標は上が 0 なので、上下を反転する。
+            float yMin = GetTileEdge(imagePixels.yMin, imagePixels.yMax, textureHeight - tile.yMax, textureHeight);
+            float yMax = GetTileEdge(imagePixels.yMin, imagePixels.yMax, textureHeight - tile.yMin, textureHeight);
+            return Rect.MinMaxRect(xMin, yMin, xMax, yMax);
+        }
+
+        /// <param name="position">画像の端（左または上）からの画素の数。</param>
+        private static float GetTileEdge(float imageMin, float imageMax, int position, int textureSize)
+        {
+            if (position <= 0)
+            {
+                return imageMin;
+            }
+
+            if (position >= textureSize)
+            {
+                return imageMax;
+            }
+
+            return Mathf.Round(imageMin + ((imageMax - imageMin) * position / textureSize));
+        }
+
+        private static void DrawTiles(PreviewTexture texture, Rect imagePixels, Vector2 paneSize, int textureWidth, int textureHeight, float pixelsPerPoint)
+        {
+            Rect paneRect = new Rect(0f, 0f, paneSize.x, paneSize.y);
+            foreach (PreviewTexture.Tile tile in texture.Tiles)
+            {
+                Rect tilePixels = GetTileRect(imagePixels, tile.Rect, textureWidth, textureHeight);
+                if (tilePixels.Overlaps(paneRect))
+                {
+                    GUI.DrawTexture(PixelGrid.PixelsToPoints(tilePixels, pixelsPerPoint), tile.Texture, ScaleMode.StretchToFill, false);
+                }
+            }
         }
 
         /// <summary>

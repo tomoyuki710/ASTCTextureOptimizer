@@ -46,11 +46,11 @@ namespace AstcTextureOptimizer.Editor
         private PreviewImage[] _images = Array.Empty<PreviewImage>();
         private TextureComparisonViewportState _state = new TextureComparisonViewportState();
 
-        private Texture2D[] _textures = Array.Empty<Texture2D>();
+        private PreviewTexture[] _textures = Array.Empty<PreviewTexture>();
         private string _displayKey;
 
         // 差分ヒートマップ（2 枚目以降のペインごとに、A との違い。A・そのペイン・mip が同じ間は使い回す）。
-        private Texture2D[] _heatmaps = Array.Empty<Texture2D>();
+        private PreviewTexture[] _heatmaps = Array.Empty<PreviewTexture>();
         private string[] _heatmapKeys = Array.Empty<string>();
 
         // 画面に残る文言なので、言語を切り替えたらすぐ新しい言語で見えるよう LocText で持つ。
@@ -592,9 +592,9 @@ namespace AstcTextureOptimizer.Editor
                 : target.DisplayName;
         }
 
-        private Texture[] GetShownTextures()
+        private PreviewTexture[] GetShownTextures()
         {
-            Texture[] shown = new Texture[PaneCount];
+            PreviewTexture[] shown = new PreviewTexture[PaneCount];
             for (int i = 0; i < PaneCount; i++)
             {
                 bool isHeatmap = _state.IsHeatmapVisible && i > 0 && i < _heatmaps.Length;
@@ -846,11 +846,11 @@ namespace AstcTextureOptimizer.Editor
             if (key != _displayKey)
             {
                 DestroyDisplayTextures();
-                _textures = new Texture2D[PaneCount];
+                _textures = new PreviewTexture[PaneCount];
                 for (int i = 0; i < PaneCount; i++)
                 {
                     DecodedMip mip = _provider.GetMip(_images[i], _state.MipLevel, _state.Exposure);
-                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsDisplaySrgb, _state.Channel, _state.Background, _state.Filter, _result.Usage, _normalEncoding);
+                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsDisplaySrgb, _state.Channel, _state.Background, _state.Filter, _result.Usage, _normalEncoding, _result.FaceCount);
                 }
 
                 _displayKey = key;
@@ -860,9 +860,9 @@ namespace AstcTextureOptimizer.Editor
 
             // 補間の切替はテクスチャの設定だけで済ませる（全ペイン同条件）。
             FilterMode filterMode = _state.Filter == PreviewFilter.Point ? FilterMode.Point : FilterMode.Bilinear;
-            foreach (Texture2D texture in _textures.Concat(_heatmaps).Where(texture => texture != null))
+            foreach (PreviewTexture texture in _textures.Concat(_heatmaps).Where(texture => texture != null))
             {
-                texture.filterMode = filterMode;
+                texture.SetFilter(filterMode);
             }
         }
 
@@ -880,7 +880,7 @@ namespace AstcTextureOptimizer.Editor
             if (_heatmaps.Length != PaneCount)
             {
                 DestroyHeatmaps();
-                _heatmaps = new Texture2D[PaneCount];
+                _heatmaps = new PreviewTexture[PaneCount];
                 _heatmapKeys = new string[PaneCount];
             }
 
@@ -895,24 +895,24 @@ namespace AstcTextureOptimizer.Editor
 
                 if (_heatmaps[i] != null)
                 {
-                    Object.DestroyImmediate(_heatmaps[i]);
+                    _heatmaps[i].Destroy();
                 }
 
                 DecodedMip other = _provider.GetMip(_images[i], _state.MipLevel, _state.Exposure);
                 _provider.RecordMetricsComputation();
-                _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter, _result.Usage, _normalEncoding);
+                _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter, _result.Usage, _normalEncoding, _result.FaceCount);
                 _heatmapKeys[i] = key;
             }
         }
 
         private void DestroyHeatmaps()
         {
-            foreach (Texture2D heatmap in _heatmaps.Where(texture => texture != null))
+            foreach (PreviewTexture heatmap in _heatmaps.Where(texture => texture != null))
             {
-                Object.DestroyImmediate(heatmap);
+                heatmap.Destroy();
             }
 
-            _heatmaps = Array.Empty<Texture2D>();
+            _heatmaps = Array.Empty<PreviewTexture>();
             _heatmapKeys = Array.Empty<string>();
         }
 
@@ -925,12 +925,12 @@ namespace AstcTextureOptimizer.Editor
 
         private void DestroyDisplayTextures()
         {
-            foreach (Texture2D texture in _textures.Where(texture => texture != null))
+            foreach (PreviewTexture texture in _textures.Where(texture => texture != null))
             {
-                Object.DestroyImmediate(texture);
+                texture.Destroy();
             }
 
-            _textures = Array.Empty<Texture2D>();
+            _textures = Array.Empty<PreviewTexture>();
         }
 
         private void ReleaseAll()

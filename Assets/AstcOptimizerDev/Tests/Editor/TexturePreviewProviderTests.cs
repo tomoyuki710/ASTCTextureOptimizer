@@ -93,19 +93,20 @@ namespace AstcOptimizerDev.Tests
         public void DisplayTextures_AreReleased()
         {
             DecodedMip mip = TestImages.Create(64, 32, (x, y) => ((byte)x, (byte)y, 100, (byte)(x * 4)));
-            Texture2D rgb = PreviewTextureBuilder.BuildDisplay(mip, true, PreviewChannel.Rgb, PreviewBackground.Checker, PreviewFilter.Point);
-            Texture2D alpha = PreviewTextureBuilder.BuildDisplay(mip, true, PreviewChannel.Alpha, PreviewBackground.Checker, PreviewFilter.Bilinear);
-            Texture2D heatmap = PreviewTextureBuilder.BuildHeatmap(mip, mip, PreviewFilter.Point);
+            PreviewTexture rgb = PreviewTextureBuilder.BuildDisplay(mip, true, PreviewChannel.Rgb, PreviewBackground.Checker, PreviewFilter.Point);
+            PreviewTexture alpha = PreviewTextureBuilder.BuildDisplay(mip, true, PreviewChannel.Alpha, PreviewBackground.Checker, PreviewFilter.Bilinear);
+            PreviewTexture heatmap = PreviewTextureBuilder.BuildHeatmap(mip, mip, PreviewFilter.Point);
 
-            Assert.AreEqual(64, rgb.width, "事前リサイズしない");
-            Assert.AreEqual(1, rgb.mipmapCount, "表示用テクスチャは mip なし");
-            Assert.AreEqual(FilterMode.Point, rgb.filterMode);
-            Assert.AreEqual(FilterMode.Bilinear, alpha.filterMode);
-            Assert.AreEqual(Color.black, heatmap.GetPixel(10, 10), "同一画像の差分は 0（黒）");
+            Assert.AreEqual(1, rgb.Tiles.Count, "上限以下の画像は 1 枚のまま");
+            Assert.AreEqual(64, rgb.Tiles[0].Texture.width, "事前リサイズしない");
+            Assert.AreEqual(1, rgb.Tiles[0].Texture.mipmapCount, "表示用テクスチャは mip なし");
+            Assert.AreEqual(FilterMode.Point, rgb.Tiles[0].Texture.filterMode);
+            Assert.AreEqual(FilterMode.Bilinear, alpha.Tiles[0].Texture.filterMode);
+            Assert.AreEqual(Color.black, heatmap.Tiles[0].Texture.GetPixel(10, 10), "同一画像の差分は 0（黒）");
 
-            Object.DestroyImmediate(rgb);
-            Object.DestroyImmediate(alpha);
-            Object.DestroyImmediate(heatmap);
+            rgb.Destroy();
+            alpha.Destroy();
+            heatmap.Destroy();
             int remaining = Resources.FindObjectsOfTypeAll<Texture2D>().Count(t => t.name == "AstcOptimizerPreview");
             Assert.AreEqual(0, remaining, "表示用テクスチャが残らない");
         }
@@ -120,14 +121,14 @@ namespace AstcOptimizerDev.Tests
             Assert.IsFalse(PreviewTextureBuilder.UsesBackground(TextureUsage.NormalMap));
             Assert.IsFalse(PreviewTextureBuilder.UsesBackground(TextureUsage.LinearData));
 
-            Texture2D withAlpha = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.ColorWithAlpha);
-            Texture2D data = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.LinearData);
+            PreviewTexture withAlpha = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.ColorWithAlpha);
+            PreviewTexture data = PreviewTextureBuilder.BuildDisplay(mip, false, PreviewChannel.Rgb, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.LinearData);
 
-            Assert.AreEqual(new Color32(0, 0, 0, 255), withAlpha.GetPixels32()[0], "アルファ付きの色は、透明な部分に背景（黒）が見える");
-            Assert.AreEqual(new Color32(200, 100, 50, 255), data.GetPixels32()[0], "データ用テクスチャは、アルファを使わずに RGB をそのまま表示する");
+            Assert.AreEqual(new Color32(0, 0, 0, 255), withAlpha.Tiles[0].Texture.GetPixels32()[0], "アルファ付きの色は、透明な部分に背景（黒）が見える");
+            Assert.AreEqual(new Color32(200, 100, 50, 255), data.Tiles[0].Texture.GetPixels32()[0], "データ用テクスチャは、アルファを使わずに RGB をそのまま表示する");
 
-            Object.DestroyImmediate(withAlpha);
-            Object.DestroyImmediate(data);
+            withAlpha.Destroy();
+            data.Destroy();
         }
 
         private static string FileSha256(string path)

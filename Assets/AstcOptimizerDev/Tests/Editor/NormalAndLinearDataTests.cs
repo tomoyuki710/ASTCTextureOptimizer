@@ -353,19 +353,19 @@ namespace AstcOptimizerDev.Tests
         {
             DecodedMip a = TestImages.Solid(4, 4, 255, 128, 128, 128);
             DecodedMip b = TestImages.Solid(4, 4, 255, 128, 128, 255);
-            Texture2D display = PreviewTextureBuilder.BuildDisplay(a, false, PreviewChannel.Normal, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.NormalMap, NormalMapEncoding.DXT5nm);
-            Texture2D heatmap = PreviewTextureBuilder.BuildHeatmap(a, b, PreviewFilter.Point, TextureUsage.NormalMap, NormalMapEncoding.DXT5nm);
+            PreviewTexture display = PreviewTextureBuilder.BuildDisplay(a, false, PreviewChannel.Normal, PreviewBackground.Black, PreviewFilter.Point, TextureUsage.NormalMap, NormalMapEncoding.DXT5nm);
+            PreviewTexture heatmap = PreviewTextureBuilder.BuildHeatmap(a, b, PreviewFilter.Point, TextureUsage.NormalMap, NormalMapEncoding.DXT5nm);
             try
             {
-                Color32 flat = display.GetPixels32()[0];
+                Color32 flat = display.Tiles[0].Texture.GetPixels32()[0];
                 Assert.AreEqual(128, flat.r, 1, "上向きの法線 (0, 0, 1) は (128, 128, 255) の色。");
                 Assert.AreEqual(255, flat.b, 1);
-                Assert.AreEqual(new Color32(255, 0, 0, 255), heatmap.GetPixels32()[0], "90 度の違いは赤。");
+                Assert.AreEqual(new Color32(255, 0, 0, 255), heatmap.Tiles[0].Texture.GetPixels32()[0], "90 度の違いは赤。");
             }
             finally
             {
-                UnityEngine.Object.DestroyImmediate(display);
-                UnityEngine.Object.DestroyImmediate(heatmap);
+                display.Destroy();
+                heatmap.Destroy();
             }
         }
 
