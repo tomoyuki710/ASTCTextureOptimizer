@@ -150,3 +150,11 @@ crashlytics-build.properties
 # 検証用の CC0 実画像（取得元は Assets/AstcOptimizerDev/RealTextures/SOURCES.md。画像はローカルのみ）
 /[Aa]ssets/AstcOptimizerDev/RealTextures/*.png
 /[Aa]ssets/AstcOptimizerDev/RealTextures/*.png.meta
+
+# 検証用の CC0 の HDRI（取得元は Assets/AstcOptimizerDev/RealHdr/SOURCES.md。画像はローカルのみ）
+/[Aa]ssets/AstcOptimizerDev/RealHdr/*.exr
+/[Aa]ssets/AstcOptimizerDev/RealHdr/*.exr.meta
+
+# 確認用のコードが作る素材（HdrCubePocRunner.Prepare で作り直せる）
+/[Aa]ssets/AstcOptimizerDev/HdrCubePoc/
+/[Aa]ssets/AstcOptimizerDev/HdrCubePoc.meta
