@@ -1,5 +1,10 @@
 # Changelog
 
+## [1.2.2] - 2026-12-04
+
+### Changed
+- The diff heatmap in the comparison window is about 10 times faster. For a Cube texture whose face is 4096 (about 100 million pixels), it took about 2.5 minutes and now takes about 14 seconds. It also no longer allocates several GB of working memory. The colors shown are identical.
+
 ## [1.2.1] - 2026-12-04
 
 ### Fixed
