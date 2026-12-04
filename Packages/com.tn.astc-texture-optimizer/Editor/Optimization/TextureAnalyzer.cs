@@ -226,6 +226,7 @@ namespace AstcTextureOptimizer.Editor
 
             using (AnalysisImportSession session = new AnalysisImportSession(snapshot, result.Counters, cache?.SourceFileSha256, settings.Workspace))
             {
+                session.IsHdrSource = settingsUsage == TextureUsage.HdrColor;
                 if (cache != null && cache.TryRestoreNonAstcCurrent(out string nonAstcFormat))
                 {
                     // 前回の解析で、今の設定が ASTC LDR ではないと分かっている（インポートしない）。
@@ -265,7 +266,7 @@ namespace AstcTextureOptimizer.Editor
                 yield return StageEvaluateCandidate;
 
                 IQualityPolicy policy = CreatePolicy(result.Usage, knownCutoffs);
-                int candidateLimit = CandidateSearch.GetCandidates(settings.Search.Mode).Count;
+                int candidateLimit = CandidateSearch.GetCandidates(settings.Search.Mode, result.IsCurrentHdrFormat).Count;
                 ReferenceRequest referenceRequest = new ReferenceRequest(settingsUsage, environment.AndroidNormalMapEncoding);
                 Func<ICandidateEvaluator> createImporterEvaluator = () => CreateImporterEvaluator(result, settings, session, metricCutoffs, isSrgb, referenceRequest, candidateLimit);
                 CachedCandidateEvaluator cached = cache?.CreateCandidateEvaluator(result.Usage, metricCutoffs, createImporterEvaluator);
@@ -330,18 +331,22 @@ namespace AstcTextureOptimizer.Editor
             current = null;
             Report(settings, result.AssetPath, StageImportCurrent);
             ImportedTexture imported = session.ImportCurrent();
-            if (!AstcBlockFormat.TryFromTextureFormat(imported.Format, out AstcBlockFormat currentFormat))
+            // ASTC HDR は、HDR の素材（.exr / .hdr）のときだけ扱う。LDR の画像を ASTC HDR にしている素材は、今までどおり対象外。
+            bool isAstc = AstcBlockFormat.TryFromTextureFormat(imported.Format, out AstcBlockFormat currentFormat);
+            bool isHandled = isAstc && (!currentFormat.IsHdr || session.IsHdrSource);
+            if (!isHandled)
             {
-                SetNonAstcCurrent(result, imported.Format.ToString());
+                SetNonAstcCurrent(result, imported.Format.ToString(), session.IsHdrSource);
                 return false;
             }
 
             result.Width = imported.Width;
             result.Height = imported.Height;
             result.MipCount = imported.MipCount;
+            result.FaceCount = imported.FaceCount;
             result.CurrentFormat = currentFormat.Name;
             result.CurrentQuality = snapshot.EffectiveCompressionQuality;
-            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(imported.Width, imported.Height, imported.MipCount, currentFormat);
+            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(imported.Width, imported.Height, imported.MipCount, currentFormat, imported.FaceCount);
             current = new CurrentImport(currentFormat, imported.IsSrgb, session.DecodeAllMips(imported));
             return true;
         }
@@ -360,7 +365,7 @@ namespace AstcTextureOptimizer.Editor
             ReferenceRequest request)
         {
             Report(settings, result.AssetPath, StagePrepareReference);
-            if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, current.IsSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters))
+            if (!session.TryPrepareReference(result.Width, result.Height, result.MipCount, result.FaceCount, current.IsSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters))
             {
                 result.Status = OptimizationStatus.ReviewRequired;
                 result.Reason = Loc.Text(
@@ -370,6 +375,7 @@ namespace AstcTextureOptimizer.Editor
             }
 
             result.Usage = session.Reference.Usage;
+            result.HdrExposures = session.Reference.Exposures;
             CompressionCandidate currentCandidate = new CompressionCandidate(current.Format, (CompressorQuality)snapshot.EffectiveCompressionQuality);
             result.BaselineMetrics = session.EvaluateMetrics(current.Mips, currentCandidate, result.CurrentBytes, metricCutoffs);
             current.Mips.Clear();
@@ -392,7 +398,7 @@ namespace AstcTextureOptimizer.Editor
             if (!session.HasReference)
             {
                 Report(settings, result.AssetPath, Loc.T("非圧縮参照のインポート", "Importing the uncompressed reference"));
-                bool isPrepared = session.TryPrepareReference(result.Width, result.Height, result.MipCount, isSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters);
+                bool isPrepared = session.TryPrepareReference(result.Width, result.Height, result.MipCount, result.FaceCount, isSrgb, request.SettingsUsage, request.NormalEncoding, settings.Parameters);
                 if (!isPrepared || session.Reference.Usage != result.Usage)
                 {
                     throw new InvalidOperationException(Loc.T(
@@ -438,9 +444,12 @@ namespace AstcTextureOptimizer.Editor
             return record?.Metrics != null && record.Metrics.Status == CandidateEvaluationStatus.Evaluated;
         }
 
-        private static void SetNonAstcCurrent(OptimizationResult result, string effectiveFormat)
+        private static void SetNonAstcCurrent(OptimizationResult result, string effectiveFormat, bool isHdrSource = false)
         {
-            SetNotApplicable(result, Loc.Text($"現行の Android 実効形式が ASTC LDR ではない（{effectiveFormat}）", $"The current effective Android format is not ASTC LDR ({effectiveFormat})"));
+            LocText reason = isHdrSource
+                ? Loc.Text($"現行の Android 実効形式が ASTC（LDR・HDR）ではない（{effectiveFormat}）", $"The current effective Android format is neither ASTC LDR nor ASTC HDR ({effectiveFormat})")
+                : Loc.Text($"現行の Android 実効形式が ASTC LDR ではない（{effectiveFormat}）", $"The current effective Android format is not ASTC LDR ({effectiveFormat})");
+            SetNotApplicable(result, reason);
             result.CurrentFormat = effectiveFormat;
         }
 

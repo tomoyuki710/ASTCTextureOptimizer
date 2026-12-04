@@ -42,9 +42,10 @@ namespace AstcTextureOptimizer.Editor
                     continue;
                 }
 
-                if (AssetDatabase.GetMainAssetTypeAtPath(scope.Path) != typeof(Texture2D))
+                Type mainType = AssetDatabase.GetMainAssetTypeAtPath(scope.Path);
+                if (mainType != typeof(Texture2D) && mainType != typeof(Cubemap))
                 {
-                    result.Excluded.Add(Loc.T($"{path}: Texture2D ではない", $"{path}: not a Texture2D"));
+                    result.Excluded.Add(Loc.T($"{path}: Texture2D でも Cubemap でもない", $"{path}: neither a Texture2D nor a Cubemap"));
                     continue;
                 }
 

@@ -50,10 +50,11 @@ namespace AstcTextureOptimizer.Editor
     {
         private static readonly CompressorQuality[] AllQualities = { CompressorQuality.Fast, CompressorQuality.Normal, CompressorQuality.Best };
 
-        public static List<CompressionCandidate> GetCandidates(SearchMode mode)
+        /// <param name="isHdrFormat">true なら ASTC HDR の 6 形式、false なら ASTC の LDR の 6 形式。候補は、今の形式と同じ系統の中だけで探す。</param>
+        public static List<CompressionCandidate> GetCandidates(SearchMode mode, bool isHdrFormat = false)
         {
             List<CompressionCandidate> candidates = new List<CompressionCandidate>();
-            foreach (AstcBlockFormat format in AstcBlockFormat.All)
+            foreach (AstcBlockFormat format in AstcBlockFormat.GetFamily(isHdrFormat))
             {
                 switch (mode)
                 {
@@ -139,8 +140,8 @@ namespace AstcTextureOptimizer.Editor
                 yield break;
             }
 
-            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
-                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format))
+            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode, result.IsCurrentHdrFormat)
+                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format, result.FaceCount))
                 .OrderBy(group => group.Key)
                 .ToList();
 
@@ -267,7 +268,7 @@ namespace AstcTextureOptimizer.Editor
             CancellationToken cancellationToken)
         {
             CandidateMetrics baseline = result.BaselineMetrics;
-            long bytes = AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format);
+            long bytes = AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format, result.FaceCount);
             bool isBaselinePassing = policy.CheckBaseline(baseline, profile).Outcome == PolicyOutcome.Pass;
             Func<CandidateMetrics, PolicyVerdict> judge = isBaselinePassing
                 ? (Func<CandidateMetrics, PolicyVerdict>)(metrics => policy.Evaluate(metrics, baseline, profile))
@@ -301,8 +302,8 @@ namespace AstcTextureOptimizer.Editor
             CancellationToken cancellationToken)
         {
             TextureUsage usage = result.BaselineMetrics.Usage;
-            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
-                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format))
+            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode, result.IsCurrentHdrFormat)
+                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format, result.FaceCount))
                 .OrderBy(group => group.Key)
                 .ToList();
 
@@ -439,8 +440,8 @@ namespace AstcTextureOptimizer.Editor
                 result.Diagnostics.AddRange(baselineVerdict.Reasons);
             }
 
-            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode)
-                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format))
+            List<IGrouping<long, CompressionCandidate>> groups = GetCandidates(settings.Mode, result.IsCurrentHdrFormat)
+                .GroupBy(candidate => AstcMemoryEstimator.CalculateTotalBytes(result.Width, result.Height, result.MipCount, candidate.Format, result.FaceCount))
                 .OrderBy(group => group.Key)
                 .ToList();
 

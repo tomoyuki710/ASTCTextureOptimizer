@@ -91,8 +91,9 @@ namespace AstcTextureOptimizer.Editor
     {
         private readonly byte[][] _rawMips;
         private readonly Dictionary<int, DecodedMip> _decodedMips = new Dictionary<int, DecodedMip>();
+        private int _exposure;
 
-        public PreviewImage(PreviewTarget target, int width, int height, TextureFormat format, bool isSrgb, byte[][] rawMips)
+        public PreviewImage(PreviewTarget target, int width, int height, TextureFormat format, bool isSrgb, byte[][] rawMips, int faceCount = 1, bool isHdrSource = false)
         {
             Target = target;
             Width = width;
@@ -100,20 +101,34 @@ namespace AstcTextureOptimizer.Editor
             Format = format;
             IsSrgb = isSrgb;
             _rawMips = rawMips;
+            FaceCount = faceCount;
+            IsHdrSource = isHdrSource;
         }
 
         public PreviewTarget Target { get; }
 
-        /// <summary>mip 0 の実効寸法。</summary>
+        /// <summary>mip 0 の実効寸法（Cube では 1 面の寸法）。</summary>
         public int Width { get; }
 
         public int Height { get; }
+
+        /// <summary>面の数（2D は 1、Cube は 6）。復号した画像は、面を左から右へ並べた 1 枚になる。</summary>
+        public int FaceCount { get; }
 
         public int MipCount => _rawMips.Length;
 
         public TextureFormat Format { get; }
 
         public bool IsSrgb { get; }
+
+        /// <summary>
+        /// HDR の素材か。true なら、復号した画像は「HDR の値に戻し、露出を掛けて sRGB の 8 ビットにしたもの」になる
+        /// （<see cref="GetMip"/> の exposure）。
+        /// </summary>
+        public bool IsHdrSource { get; }
+
+        /// <summary>復号した画像が sRGB の値か（HDR の素材は、露出を掛けた後は常に sRGB）。</summary>
+        public bool IsDisplaySrgb => IsHdrSource || IsSrgb;
 
         public long PayloadBytes
         {
@@ -135,8 +150,15 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <param name="onDecode">実際に復号したときだけ呼ばれる（呼び出し回数の計測用）。</param>
-        public DecodedMip GetMip(int mipLevel, Action onDecode)
+        /// <param name="exposure">HDR の素材だけ: 掛ける露出（EV）。持っておくのは今の露出の画像だけで、露出を変えると復号し直す。</param>
+        public DecodedMip GetMip(int mipLevel, Action onDecode, int exposure = 0)
         {
+            if (IsHdrSource && exposure != _exposure)
+            {
+                _decodedMips.Clear();
+                _exposure = exposure;
+            }
+
             if (_decodedMips.TryGetValue(mipLevel, out DecodedMip cached))
             {
                 return cached;
@@ -144,9 +166,11 @@ namespace AstcTextureOptimizer.Editor
 
             int width = AstcMemoryEstimator.GetMipWidth(Width, mipLevel);
             int height = AstcMemoryEstimator.GetMipHeight(Height, mipLevel);
-            DecodedMip decoded = Format == TextureFormat.RGBA32
-                ? new DecodedMip(width, height, (byte[])_rawMips[mipLevel].Clone())
-                : TextureDecodeBackend.DecodeRawMip(_rawMips[mipLevel], width, height, Format, IsSrgb);
+            // RGBA32 で 1 面のときは渡した配列がそのまま使われるので、生データを守るために複製を渡す。
+            byte[] raw = Format == TextureFormat.RGBA32 ? (byte[])_rawMips[mipLevel].Clone() : _rawMips[mipLevel];
+            DecodedMip decoded = IsHdrSource
+                ? HdrExposure.Apply(TextureDecodeBackend.DecodeRawFacesHdr(raw, width, height, FaceCount, Format, IsSrgb), exposure)
+                : TextureDecodeBackend.DecodeRawFaces(raw, width, height, FaceCount, Format, IsSrgb);
             onDecode?.Invoke();
             _decodedMips[mipLevel] = decoded;
             return decoded;

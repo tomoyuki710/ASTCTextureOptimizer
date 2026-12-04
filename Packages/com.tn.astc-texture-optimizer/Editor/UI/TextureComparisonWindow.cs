@@ -137,7 +137,7 @@ namespace AstcTextureOptimizer.Editor
             ReleaseAll();
             _result = result;
             _provider = new TexturePreviewProvider(result.Guid);
-            _targets = ComparisonLabels.GetTargets();
+            _targets = ComparisonLabels.GetTargets(result.IsCurrentHdrFormat);
             _paneIndices = new List<int> { IndexOf(first), IndexOf(second) };
             if (third.HasValue)
             {
@@ -145,7 +145,7 @@ namespace AstcTextureOptimizer.Editor
             }
 
             _state = new TextureComparisonViewportState();
-            _state.SetFit(result.Width, result.Height);
+            _state.SetFit(result.Width * result.FaceCount, result.Height);
 
             // 法線マップは、格納値（DXT5nm では X が A に入る）より復号した法線のほうが見比べやすいので、法線の表示で開く。
             if (result.Usage == TextureUsage.NormalMap)
@@ -153,6 +153,7 @@ namespace AstcTextureOptimizer.Editor
                 _state.Channel = PreviewChannel.Normal;
             }
 
+            _state.Exposure = GetInitialExposure();
             _normalEncoding = PlayerSettings.GetNormalMapEncoding(NamedBuildTarget.Android);
             _notice = null;
             RefreshAppliedState();
@@ -186,7 +187,7 @@ namespace AstcTextureOptimizer.Editor
             Rect infoRect = EditorGUILayout.GetControlRect();
             Rect area = GUILayoutUtility.GetRect(10f, 10000f, 10f, 10000f, GUILayout.ExpandWidth(true), GUILayout.ExpandHeight(true));
             EnsureDisplayTextures();
-            int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
+            int mipWidth = (AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel) * _result.FaceCount);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             bool isChanged = _view.Draw(area, GetShownTextures(), GetPaneLabels(), mipWidth, mipHeight, _state, _highlightTile);
             EditorGUI.LabelField(infoRect, BuildInfoText(), EditorStyles.miniLabel);
@@ -242,6 +243,7 @@ namespace AstcTextureOptimizer.Editor
             _state.Channel = (PreviewChannel)EditorGUILayout.EnumPopup(_state.Channel, EditorStyles.toolbarPopup, GUILayout.Width(70f));
             DrawBackgroundPopup();
             _state.Layout = (PreviewLayout)EditorGUILayout.EnumPopup(_state.Layout, EditorStyles.toolbarPopup, GUILayout.Width(85f));
+            DrawExposurePopup();
             if (GUILayout.Button(Loc.T("切替 (Space)", "Toggle (Space)"), EditorStyles.toolbarButton))
             {
                 OnToggleClicked();
@@ -463,7 +465,7 @@ namespace AstcTextureOptimizer.Editor
             bool isRecommended = _result.Recommended.HasValue && _result.Recommended.Value.Equals(candidate);
             long bytes = record != null && record.PayloadBytes > 0
                 ? record.PayloadBytes
-                : AstcMemoryEstimator.CalculateTotalBytes(_result.Width, _result.Height, _result.MipCount, candidate.Format);
+                : AstcMemoryEstimator.CalculateTotalBytes(_result.Width, _result.Height, _result.MipCount, candidate.Format, _result.FaceCount);
             double percent = _result.CurrentBytes > 0 ? (bytes - _result.CurrentBytes) * 100.0 / _result.CurrentBytes : 0;
             string change = percent > 0.05
                 ? Loc.T($"+{percent:0.#}%。容量が増えます", $"+{percent:0.#}%; the size increases")
@@ -544,7 +546,7 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>表示倍率だけを出す（表示範囲・pixelsPerPoint・生成回数などの開発用の情報は出さない）。</summary>
         private string BuildInfoText()
         {
-            int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
+            int mipWidth = (AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel) * _result.FaceCount);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
             float zoom = _state.GetEffectiveZoom(mipWidth, mipHeight, pane.x, pane.y);
@@ -611,14 +613,14 @@ namespace AstcTextureOptimizer.Editor
         private void OnFitClicked()
         {
             _highlightTile = null;
-            _state.SetFit(AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel));
+            _state.SetFit((AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel) * _result.FaceCount), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel));
         }
 
         private void OnZoomClicked(float zoom)
         {
             _highlightTile = null;
             Vector2 pane = _view.LastPaneSizeInPixels;
-            _state.SetFixedZoom(zoom, AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel), pane.x, pane.y);
+            _state.SetFixedZoom(zoom, (AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel) * _result.FaceCount), AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel), pane.x, pane.y);
         }
 
         private void OnToggleClicked()
@@ -647,6 +649,49 @@ namespace AstcTextureOptimizer.Editor
         private void OnWorstTileClicked()
         {
             ShowWorstTile();
+        }
+
+        private bool IsHdr => _result != null && _result.Usage == TextureUsage.HdrColor && _result.HdrExposures != null && _result.HdrExposures.Length > 0;
+
+        /// <summary>
+        /// HDR の素材の露出の欄。HDR の値は画面にそのまま出せないので、選んだ露出を掛けた画像を見比べる。
+        /// 劣化の見え方は露出で変わる（暗い部分の崩れは、明るい露出で見える）。
+        /// </summary>
+        private void DrawExposurePopup()
+        {
+            if (!IsHdr)
+            {
+                return;
+            }
+
+            int[] exposures = _result.HdrExposures;
+            GUIContent[] labels = exposures
+                .Select(ev => new GUIContent(
+                    Loc.T($"露出 {ev:+0;-0;0} EV", $"Exposure {ev:+0;-0;0} EV"),
+                    Loc.T(
+                        "HDR の画像に掛ける露出。評価は、ここに並ぶ範囲の露出で行い、一番悪い値で判定している",
+                        "The exposure applied to the HDR image. The evaluation uses the exposures in this range and judges by the worst value")))
+                .ToArray();
+            int index = Math.Max(0, Array.IndexOf(exposures, _state.Exposure));
+            int selected = EditorGUILayout.Popup(index, labels, EditorStyles.toolbarPopup, GUILayout.Width(110f));
+            _state.Exposure = exposures[selected];
+        }
+
+        /// <summary>開いたときの露出: 最も劣化した場所の対象で一番悪かった露出。分からなければ範囲の中央。</summary>
+        private int GetInitialExposure()
+        {
+            if (!IsHdr)
+            {
+                return 0;
+            }
+
+            int pane = GetWorstTargetPane();
+            if (pane >= 0 && ComparisonLabels.TryGetWorstExposure(_targets[_paneIndices[pane]], _result, _state.MipLevel, out int exposure))
+            {
+                return exposure;
+            }
+
+            return _result.HdrExposures[_result.HdrExposures.Length / 2];
         }
 
         private void OnEvaluateClicked()
@@ -684,7 +729,13 @@ namespace AstcTextureOptimizer.Editor
 
             _error = null;
 
-            int mipWidth = AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel);
+            // HDR の素材では、一番悪かった露出に切り替えてから場所を示す。
+            if (IsHdr && ComparisonLabels.TryGetWorstExposure(target, _result, _state.MipLevel, out int worstExposure))
+            {
+                _state.Exposure = worstExposure;
+            }
+
+            int mipWidth = (AstcMemoryEstimator.GetMipWidth(_result.Width, _state.MipLevel) * _result.FaceCount);
             int mipHeight = AstcMemoryEstimator.GetMipHeight(_result.Height, _state.MipLevel);
             Vector2 pane = _view.LastPaneSizeInPixels;
 
@@ -791,15 +842,15 @@ namespace AstcTextureOptimizer.Editor
             }
 
             string targetsKey = string.Join("|", _paneIndices.Select(index => _targets[index].Key));
-            string key = $"{targetsKey}|{_state.MipLevel}|{_state.Channel}|{_state.Background}";
+            string key = $"{targetsKey}|{_state.MipLevel}|{_state.Channel}|{_state.Background}|{_state.Exposure}";
             if (key != _displayKey)
             {
                 DestroyDisplayTextures();
                 _textures = new Texture2D[PaneCount];
                 for (int i = 0; i < PaneCount; i++)
                 {
-                    DecodedMip mip = _provider.GetMip(_images[i], _state.MipLevel);
-                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsSrgb, _state.Channel, _state.Background, _state.Filter, _result.Usage, _normalEncoding);
+                    DecodedMip mip = _provider.GetMip(_images[i], _state.MipLevel, _state.Exposure);
+                    _textures[i] = PreviewTextureBuilder.BuildDisplay(mip, _images[i].IsDisplaySrgb, _state.Channel, _state.Background, _state.Filter, _result.Usage, _normalEncoding);
                 }
 
                 _displayKey = key;
@@ -833,10 +884,10 @@ namespace AstcTextureOptimizer.Editor
                 _heatmapKeys = new string[PaneCount];
             }
 
-            DecodedMip first = _provider.GetMip(_images[0], _state.MipLevel);
+            DecodedMip first = _provider.GetMip(_images[0], _state.MipLevel, _state.Exposure);
             for (int i = 1; i < PaneCount; i++)
             {
-                string key = $"{_targets[_paneIndices[0]].Key}|{_targets[_paneIndices[i]].Key}|{_state.MipLevel}";
+                string key = $"{_targets[_paneIndices[0]].Key}|{_targets[_paneIndices[i]].Key}|{_state.MipLevel}|{_state.Exposure}";
                 if (_heatmapKeys[i] == key)
                 {
                     continue;
@@ -847,7 +898,7 @@ namespace AstcTextureOptimizer.Editor
                     Object.DestroyImmediate(_heatmaps[i]);
                 }
 
-                DecodedMip other = _provider.GetMip(_images[i], _state.MipLevel);
+                DecodedMip other = _provider.GetMip(_images[i], _state.MipLevel, _state.Exposure);
                 _provider.RecordMetricsComputation();
                 _heatmaps[i] = PreviewTextureBuilder.BuildHeatmap(first, other, _state.Filter, _result.Usage, _normalEncoding);
                 _heatmapKeys[i] = key;

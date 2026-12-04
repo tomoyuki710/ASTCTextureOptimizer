@@ -164,7 +164,7 @@ namespace AstcOptimizerDev
                                 mipHashes.Add(new Dictionary<string, int>());
                             }
 
-                            DecodedMip decoded = TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip);
+                            DecodedMip decoded = TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)imported.Texture), mip);
                             string hash;
                             using (System.Security.Cryptography.SHA256 sha = System.Security.Cryptography.SHA256.Create())
                             {

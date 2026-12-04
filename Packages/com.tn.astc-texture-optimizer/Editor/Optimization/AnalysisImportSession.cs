@@ -48,9 +48,17 @@ namespace AstcTextureOptimizer.Editor
 
         public int ReferenceMipCount { get; private set; }
 
+        public int ReferenceFaceCount { get; private set; }
+
         public bool IsReferenceSrgb { get; private set; }
 
         public bool HasReference => Reference != null;
+
+        /// <summary>
+        /// HDR の素材（用途が HdrColor）か。true なら、参照は RGBAHalf でインポートし、復号は HDR の値に戻す。
+        /// 最初のインポートの前に設定すること。
+        /// </summary>
+        public bool IsHdrSource { get; set; }
 
         public ImportedTexture ImportCurrent()
         {
@@ -64,7 +72,7 @@ namespace AstcTextureOptimizer.Editor
             List<DecodedMip> mips = new List<DecodedMip>();
             for (int mip = 0; mip < imported.MipCount; mip++)
             {
-                mips.Add(TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip));
+                mips.Add(IsHdrSource ? TextureDecodeBackend.DecodeHdrMip(imported, mip) : TextureDecodeBackend.DecodeMipViaGpu(imported, mip));
             }
 
             MetricsProfiling.Decode.End();
@@ -79,12 +87,15 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         /// <param name="settingsUsage">Import 設定による用途（<see cref="TextureUsageClassifier.ClassifyBySettings"/> の結果）。</param>
         /// <param name="normalEncoding">Android の Normal Map Encoding（法線マップの復号に使う）。</param>
-        public bool TryPrepareReference(int width, int height, int mipCount, bool isSrgb, TextureUsage settingsUsage, NormalMapEncoding normalEncoding, MetricsParameters parameters)
+        public bool TryPrepareReference(int width, int height, int mipCount, int faceCount, bool isSrgb, TextureUsage settingsUsage, NormalMapEncoding normalEncoding, MetricsParameters parameters)
         {
             _counters.ImportCount++;
-            ImportedTexture reference = GetBackend().ImportReference();
-            bool isLayoutSame = reference.Width == width && reference.Height == height && reference.MipCount == mipCount;
-            if (!isLayoutSame || reference.IsSrgb != isSrgb)
+            ImportedTexture reference = GetBackend().ImportReference(IsHdrSource);
+            bool isSizeSame = reference.Width == width && reference.Height == height;
+            bool isLayoutSame = isSizeSame && reference.MipCount == mipCount && reference.FaceCount == faceCount;
+            // HDR の参照（RGBAHalf）はリニアなので、色空間は比べない（RGBM の ASTC は sRGB の形式になる）。
+            bool isColorSpaceSame = IsHdrSource || reference.IsSrgb == isSrgb;
+            if (!isLayoutSame || !isColorSpaceSame)
             {
                 return false;
             }
@@ -93,7 +104,7 @@ namespace AstcTextureOptimizer.Editor
             List<DecodedMip> referenceMips = new List<DecodedMip>();
             for (int mip = 0; mip < reference.MipCount; mip++)
             {
-                referenceMips.Add(TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip));
+                referenceMips.Add(IsHdrSource ? TextureDecodeBackend.DecodeHdrMip(reference, mip) : TextureDecodeBackend.ReadUncompressedMip(reference, mip));
             }
 
             MetricsProfiling.ReadReference.End();
@@ -105,7 +116,8 @@ namespace AstcTextureOptimizer.Editor
             ReferenceWidth = reference.Width;
             ReferenceHeight = reference.Height;
             ReferenceMipCount = reference.MipCount;
-            IsReferenceSrgb = reference.IsSrgb;
+            ReferenceFaceCount = reference.FaceCount;
+            IsReferenceSrgb = IsHdrSource ? isSrgb : reference.IsSrgb;
             return true;
         }
 
@@ -238,7 +250,8 @@ namespace AstcTextureOptimizer.Editor
                     return Fail(candidate, payloadBytes, Loc.Text($"インポート後の形式が要求と異なる（{imported.Format}）", $"The format after import differs from the requested one ({imported.Format})"));
                 }
 
-                bool isLayoutSame = imported.Width == _session.ReferenceWidth && imported.Height == _session.ReferenceHeight && imported.MipCount == _session.ReferenceMipCount;
+                bool isSizeSame = imported.Width == _session.ReferenceWidth && imported.Height == _session.ReferenceHeight;
+                bool isLayoutSame = isSizeSame && imported.MipCount == _session.ReferenceMipCount && imported.FaceCount == _session.ReferenceFaceCount;
                 if (!isLayoutSame || imported.IsSrgb != _session.IsReferenceSrgb)
                 {
                     return Fail(candidate, payloadBytes, Loc.Text("寸法・mip・色空間が参照と一致しない", "The dimensions, mip or color space do not match the reference"));

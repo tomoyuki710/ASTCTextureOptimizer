@@ -43,9 +43,14 @@ namespace AstcTextureOptimizer.Editor
             return CalculateMipBytes(width, height, format.BlockWidth, format.BlockHeight);
         }
 
-        /// <summary>mip 0 から mipCount-1 までの合計バイト数。</summary>
-        public static long CalculateTotalBytes(int width, int height, int mipCount, AstcBlockFormat format)
+        /// <summary>mip 0 から mipCount-1 までの合計バイト数。faceCount は面の数（2D は 1、Cube は 6）で、width と height は 1 面の寸法。</summary>
+        public static long CalculateTotalBytes(int width, int height, int mipCount, AstcBlockFormat format, int faceCount = 1)
         {
+            if (faceCount <= 0)
+            {
+                throw new ArgumentOutOfRangeException(nameof(faceCount), "faceCount must be positive.");
+            }
+
             if (mipCount <= 0)
             {
                 throw new ArgumentOutOfRangeException(nameof(mipCount), "mipCount must be positive.");
@@ -57,7 +62,7 @@ namespace AstcTextureOptimizer.Editor
                 total += CalculateMipBytes(GetMipWidth(width, level), GetMipHeight(height, level), format);
             }
 
-            return total;
+            return total * faceCount;
         }
 
         private static void ValidateMipLevel(int mipLevel)

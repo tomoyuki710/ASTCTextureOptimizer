@@ -12,14 +12,15 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>
         /// 選択肢: 参照、現行、Best の 6 形式（解析は常に Best のため、Fast / Normal は出さない）。未評価の候補も表示できる。
         /// </summary>
-        public static List<PreviewTarget> GetTargets()
+        /// <param name="isHdrFormat">今の形式が ASTC HDR か（候補は同じ系統の 6 形式）。</param>
+        public static List<PreviewTarget> GetTargets(bool isHdrFormat = false)
         {
             List<PreviewTarget> targets = new List<PreviewTarget>
             {
                 new PreviewTarget(PreviewSource.Reference),
                 new PreviewTarget(PreviewSource.Current),
             };
-            foreach (CompressionCandidate candidate in CandidateSearch.GetCandidates(SearchMode.Best))
+            foreach (CompressionCandidate candidate in CandidateSearch.GetCandidates(SearchMode.Best, isHdrFormat))
             {
                 targets.Add(new PreviewTarget(PreviewSource.Candidate, candidate));
             }
@@ -42,14 +43,17 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>
-        /// ペインのラベル: 名称（判定付き） / 寸法 / 容量。使う人に見せる文なので、指標の値（SSIM・ΔE など）と mip 番号は書かない。
+        /// ペインのラベル: 名称（判定付き） / 寸法（Cube は 1 面の寸法と面の数） / 容量。使う人に見せる文なので、指標の値（SSIM・ΔE など）と mip 番号は書かない。
         /// </summary>
         public static string Describe(PreviewTarget target, PreviewImage image, OptimizationResult result, int mipLevel)
         {
             int width = AstcMemoryEstimator.GetMipWidth(result.Width, mipLevel);
             int height = AstcMemoryEstimator.GetMipHeight(result.Height, mipLevel);
             string payload = image != null ? $"{image.PayloadBytes / BytesPerMiB:0.###} MiB" : "-";
-            return $"{GetOptionName(target, result)} | {width}x{height} | {payload}";
+            string size = result.FaceCount > 1
+                ? Loc.T($"{width}x{height} × {result.FaceCount} 面", $"{width}x{height} x {result.FaceCount} faces")
+                : $"{width}x{height}";
+            return $"{GetOptionName(target, result)} | {size} | {payload}";
         }
 
         /// <summary>用途の表示名（一覧と進捗に出す）。</summary>
@@ -65,6 +69,8 @@ namespace AstcTextureOptimizer.Editor
                     return Loc.T("法線マップ", "Normal map");
                 case TextureUsage.LinearData:
                     return Loc.T("データ（Linear）", "Data (Linear)");
+                case TextureUsage.HdrColor:
+                    return Loc.T("色（HDR）", "Color (HDR)");
                 default:
                     return Loc.T("対象外", "Not applicable");
             }
@@ -94,6 +100,22 @@ namespace AstcTextureOptimizer.Editor
 
             MipColorMetrics metrics = GetColorMetrics(candidate, mipLevel);
             return TryCreateTile(metrics?.TileSize ?? 0, metrics?.WorstTileX ?? 0, metrics?.WorstTileY ?? 0, out tile);
+        }
+
+        /// <summary>HDR の素材で、一番悪かった露出（EV）。指標がなければ false。</summary>
+        public static bool TryGetWorstExposure(PreviewTarget target, OptimizationResult result, int mipLevel, out int exposure)
+        {
+            exposure = 0;
+            CandidateMetrics candidate = GetMetrics(target, result);
+            bool isEvaluated = candidate != null && candidate.Status == CandidateEvaluationStatus.Evaluated && candidate.Usage == TextureUsage.HdrColor;
+            MipColorMetrics metrics = isEvaluated ? GetColorMetrics(candidate, mipLevel) : null;
+            if (metrics == null)
+            {
+                return false;
+            }
+
+            exposure = metrics.WorstExposure;
+            return true;
         }
 
         private static bool TryCreateTile(int tileSize, int x, int y, out RectInt tile)

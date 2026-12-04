@@ -25,9 +25,9 @@ namespace AstcOptimizerDev
             using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
             {
                 UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot);
-                images.Add(TextureDecodeBackend.ReadUncompressedMip(backend.ImportReference().Texture, 0));
-                images.Add(TextureDecodeBackend.DecodeMipViaGpu(backend.ImportCurrent().Texture, 0));
-                images.Add(TextureDecodeBackend.DecodeMipViaGpu(backend.ImportCandidate(candidate).Texture, 0));
+                images.Add(TextureDecodeBackend.ReadUncompressedMip(((Texture2D)backend.ImportReference().Texture), 0));
+                images.Add(TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)backend.ImportCurrent().Texture), 0));
+                images.Add(TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)backend.ImportCandidate(candidate).Texture), 0));
             }
 
             int width = images[0].Width;

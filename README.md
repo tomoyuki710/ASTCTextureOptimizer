@@ -290,7 +290,33 @@ https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.as
 | 色 | Texture Type が Default、sRGB オン、アルファがすべて不透明 | 色差（ΔE2000）、SSIM、部分ごとの最悪値 |
 | 色（アルファ付き） | 上と同じで、アルファに不透明でない画素がある | アルファの誤差と、黒・白・灰の背景に重ねたときの色差 |
 | 法線マップ | Texture Type が Normal map | 法線の向きの違い（角度）。Android の Normal Map Encoding（DXT5nm など）に合わせて復号します |
+| 色（HDR） | HDR 画像（EXR・HDR）、Texture Type が Default、sRGB オン | HDR の値に戻し、露出を数段階変えて、色と同じ指標で測ります。判定は一番悪い露出の値で行います |
 | データ（Linear） | Texture Type が Default、sRGB オフ（マスクなど） | R・G・B・A それぞれの値の誤差。0 か 1 に近い値だけのチャンネル（Metallic など）は、0.5 を境にした区分の違いも見ます |
+
+### スカイボックスなどの Cube
+
+Texture Shape が Cube のテクスチャ（Texture Type は Default）も解析できます。
+
+- 6 面を横に並べた 1 枚の画像として評価します。比較ウィンドウでも、左から +X、−X、+Y、−Y、+Z、−Z の順に並びます。
+- 寸法は 1 面の大きさで、メモリは 6 面の合計です。
+- 面と面の継ぎ目が目立つかどうかは評価しません。気になる場合は、Unity の Scene ビューなどで確かめてください。
+- HDR 画像（EXR・HDR）から作った Cube も解析できます（下の「HDR 画像（EXR・HDR）」を見てください）。
+
+### HDR 画像（EXR・HDR）
+
+HDR 画像は、Android では次のどちらかの形で持たれます。どちらも解析でき、2D と Cube（スカイボックス）の両方に対応しています。
+
+| 今の Android の形式 | 中身 | 候補 |
+|---|---|---|
+| ASTC（4x4〜12x12。Unity の既定はこちら） | RGBM という符号化（アルファに明るさの倍率を入れる）で、HDR の値を LDR の ASTC に収めたもの | ASTC の 6 形式 |
+| ASTC HDR（4x4〜12x12） | HDR の値をそのまま持つ ASTC | ASTC HDR の 6 形式 |
+
+- 候補は、今の持ち方と同じ系統の中だけから探します。ASTC から ASTC HDR へ（またはその逆）の変更は提案しません。ASTC HDR は対応していない端末があるためです。
+- HDR の値は画面にそのまま出せないので、露出を変えた画像で評価します。露出の範囲は、素材の明るさから自動で決めます（明るい部分が白飛びしない露出から、暗い部分が見える露出まで）。その範囲で一番悪い値を使って判定します。
+- 比較ウィンドウでは、ツールバーの「露出」で、見る露出を切り替えられます。開いたときは、劣化が一番大きかった露出になっています。「最も劣化した場所へ」は、その露出に切り替えてから移動します。
+- アルファは評価しません。
+- 評価は Unity Editor での復号の結果で行います。実機での見え方（トーンマッピングや露出の設定）とは違うことがあります。
+- 色空間が Linear のプロジェクトだけが対象です。
 
 次の素材は、解析の対象に集めません。直接選んだときは「除外」になり、理由が出ます。フォルダを選んだときは、件数にも「除外」にも入りません。
 
@@ -299,14 +325,15 @@ https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.as
 
 次の素材は、解析はしますが、一覧に「対象外」と理由が出ます。
 
-- HDR 画像（EXR・HDR）
-- Texture2D 以外の形状（Cube、配列など）
+- HDR 画像（EXR・HDR）で、sRGB オフのもの、Texture Type が Default 以外のもの、色空間が Gamma のプロジェクトのもの
+- 2D と Cube 以外の形状（配列、3D）
+- Cube で、Texture Type が Default 以外のもの
 - Sprite、Lightmap など、Default と Normal map 以外の Texture Type
-- 今の Android の設定が ASTC 以外の形式になっている素材
+- 今の Android の設定が ASTC 以外の形式になっている素材（HDR 画像では、ASTC と ASTC HDR 以外。LDR の画像を ASTC HDR にしている素材も対象外です）
 
 ## 判定の仕組み
 
-1. 元画像を非圧縮（RGBA32）でインポートし、比べる基準（参照）にします。
+1. 元画像を非圧縮（RGBA32。HDR 画像は RGBAHalf）でインポートし、比べる基準（参照）にします。
 2. 今の設定と、各候補の形式（Compressor Quality は Best）を実際にインポートし、Unity で復号します。
 3. 用途ごとの指標で、参照と比べます。全体の平均だけでなく、部分ごと（タイル）の最も悪い値も見ます。
 4. 元画像との差が基準以内で、かつ今の設定より大きく悪化しない候補のうち、最も容量が小さいものを推奨します。

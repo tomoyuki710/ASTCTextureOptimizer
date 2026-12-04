@@ -83,7 +83,7 @@ namespace AstcOptimizerDev.Tests
             using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
             {
                 UnityImporterBackend backend = new UnityImporterBackend(workspace, AndroidImportSnapshot.Capture(guid));
-                fromAnalysis = TextureDecodeBackend.DecodeMipViaGpu(backend.ImportCandidate(candidate).Texture, 2);
+                fromAnalysis = TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)backend.ImportCandidate(candidate).Texture), 2);
             }
 
             CollectionAssert.AreEqual(fromAnalysis.Rgba32, fromProvider.Rgba32, "比較ビューは解析と同じ実復号データを表示する");

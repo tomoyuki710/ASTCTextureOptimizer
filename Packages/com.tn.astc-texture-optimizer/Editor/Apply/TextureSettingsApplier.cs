@@ -192,7 +192,7 @@ namespace AstcTextureOptimizer.Editor
                 return Skip(guid, path, reason);
             }
 
-            Texture2D before = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Texture before = TextureFaces.Load(path);
             if (before == null)
             {
                 return Skip(guid, path, Loc.T("テクスチャを読み込めません。", "Cannot load the texture."));
@@ -435,7 +435,7 @@ namespace AstcTextureOptimizer.Editor
         {
             TextureImporter importer = AssetImporter.GetAtPath(path) as TextureImporter;
             TextureImporterPlatformSettings android = importer?.GetPlatformTextureSettings(AndroidPlatform);
-            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(path);
+            Texture texture = TextureFaces.Load(path);
             List<string> problems = new List<string>();
             if (android == null || !android.overridden || android.format != candidate.Format.ImporterFormat)
             {
@@ -448,10 +448,11 @@ namespace AstcTextureOptimizer.Editor
             }
             else
             {
-                bool isFormat = AstcBlockFormat.TryFromTextureFormat(texture.format, out AstcBlockFormat format) && format.Equals(candidate.Format);
+                TextureFormat effectiveFormat = TextureFaces.GetFormat(texture);
+                bool isFormat = AstcBlockFormat.TryFromTextureFormat(effectiveFormat, out AstcBlockFormat format) && format.Equals(candidate.Format);
                 if (!isFormat)
                 {
-                    problems.Add(Loc.T($"実効の形式が {texture.format}", $"the effective format is {texture.format}"));
+                    problems.Add(Loc.T($"実効の形式が {effectiveFormat}", $"the effective format is {effectiveFormat}"));
                 }
 
                 if (texture.width != width || texture.height != height || texture.mipmapCount != mipCount)

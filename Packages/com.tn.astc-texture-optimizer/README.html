@@ -519,12 +519,56 @@ img { max-width: 100%; border: 1px solid #d1d9e0; border-radius: 6px; }
 <td>法線の向きの違い（角度）。Android の Normal Map Encoding（DXT5nm など）に合わせて復号します</td>
 </tr>
 <tr>
+<td>色（HDR）</td>
+<td>HDR 画像（EXR・HDR）、Texture Type が Default、sRGB オン</td>
+<td>HDR の値に戻し、露出を数段階変えて、色と同じ指標で測ります。判定は一番悪い露出の値で行います</td>
+</tr>
+<tr>
 <td>データ（Linear）</td>
 <td>Texture Type が Default、sRGB オフ（マスクなど）</td>
 <td>R・G・B・A それぞれの値の誤差。0 か 1 に近い値だけのチャンネル（Metallic など）は、0.5 を境にした区分の違いも見ます</td>
 </tr>
 </tbody>
 </table>
+<h3 id="スカイボックスなどの-cube">スカイボックスなどの Cube</h3>
+<p>Texture Shape が Cube のテクスチャ（Texture Type は Default）も解析できます。</p>
+<ul>
+<li>6 面を横に並べた 1 枚の画像として評価します。比較ウィンドウでも、左から +X、−X、+Y、−Y、+Z、−Z の順に並びます。</li>
+<li>寸法は 1 面の大きさで、メモリは 6 面の合計です。</li>
+<li>面と面の継ぎ目が目立つかどうかは評価しません。気になる場合は、Unity の Scene ビューなどで確かめてください。</li>
+<li>HDR 画像（EXR・HDR）から作った Cube も解析できます（下の「HDR 画像（EXR・HDR）」を見てください）。</li>
+</ul>
+<h3 id="hdr-画像exrhdr">HDR 画像（EXR・HDR）</h3>
+<p>HDR 画像は、Android では次のどちらかの形で持たれます。どちらも解析でき、2D と Cube（スカイボックス）の両方に対応しています。</p>
+<table>
+<thead>
+<tr>
+<th>今の Android の形式</th>
+<th>中身</th>
+<th>候補</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>ASTC（4x4〜12x12。Unity の既定はこちら）</td>
+<td>RGBM という符号化（アルファに明るさの倍率を入れる）で、HDR の値を LDR の ASTC に収めたもの</td>
+<td>ASTC の 6 形式</td>
+</tr>
+<tr>
+<td>ASTC HDR（4x4〜12x12）</td>
+<td>HDR の値をそのまま持つ ASTC</td>
+<td>ASTC HDR の 6 形式</td>
+</tr>
+</tbody>
+</table>
+<ul>
+<li>候補は、今の持ち方と同じ系統の中だけから探します。ASTC から ASTC HDR へ（またはその逆）の変更は提案しません。ASTC HDR は対応していない端末があるためです。</li>
+<li>HDR の値は画面にそのまま出せないので、露出を変えた画像で評価します。露出の範囲は、素材の明るさから自動で決めます（明るい部分が白飛びしない露出から、暗い部分が見える露出まで）。その範囲で一番悪い値を使って判定します。</li>
+<li>比較ウィンドウでは、ツールバーの「露出」で、見る露出を切り替えられます。開いたときは、劣化が一番大きかった露出になっています。「最も劣化した場所へ」は、その露出に切り替えてから移動します。</li>
+<li>アルファは評価しません。</li>
+<li>評価は Unity Editor での復号の結果で行います。実機での見え方（トーンマッピングや露出の設定）とは違うことがあります。</li>
+<li>色空間が Linear のプロジェクトだけが対象です。</li>
+</ul>
 <p>次の素材は、解析の対象に集めません。直接選んだときは「除外」になり、理由が出ます。フォルダを選んだときは、件数にも「除外」にも入りません。</p>
 <ul>
 <li><code>Assets/</code> の外（<code>Packages/</code>、<code>Library/</code> など）、ツールの一時フォルダ、シンボリックリンク経由の素材</li>
@@ -532,14 +576,15 @@ img { max-width: 100%; border: 1px solid #d1d9e0; border-radius: 6px; }
 </ul>
 <p>次の素材は、解析はしますが、一覧に「対象外」と理由が出ます。</p>
 <ul>
-<li>HDR 画像（EXR・HDR）</li>
-<li>Texture2D 以外の形状（Cube、配列など）</li>
+<li>HDR 画像（EXR・HDR）で、sRGB オフのもの、Texture Type が Default 以外のもの、色空間が Gamma のプロジェクトのもの</li>
+<li>2D と Cube 以外の形状（配列、3D）</li>
+<li>Cube で、Texture Type が Default 以外のもの</li>
 <li>Sprite、Lightmap など、Default と Normal map 以外の Texture Type</li>
-<li>今の Android の設定が ASTC 以外の形式になっている素材</li>
+<li>今の Android の設定が ASTC 以外の形式になっている素材（HDR 画像では、ASTC と ASTC HDR 以外。LDR の画像を ASTC HDR にしている素材も対象外です）</li>
 </ul>
 <h2 id="判定の仕組み">判定の仕組み</h2>
 <ol>
-<li>元画像を非圧縮（RGBA32）でインポートし、比べる基準（参照）にします。</li>
+<li>元画像を非圧縮（RGBA32。HDR 画像は RGBAHalf）でインポートし、比べる基準（参照）にします。</li>
 <li>今の設定と、各候補の形式（Compressor Quality は Best）を実際にインポートし、Unity で復号します。</li>
 <li>用途ごとの指標で、参照と比べます。全体の平均だけでなく、部分ごと（タイル）の最も悪い値も見ます。</li>
 <li>

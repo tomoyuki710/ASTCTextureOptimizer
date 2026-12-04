@@ -108,8 +108,8 @@ namespace AstcOptimizerDev.Tests
                 ImportedTexture reference = backend.ImportReference();
                 for (int mip = 0; mip < reference.MipCount; mip++)
                 {
-                    DecodedMip raw = TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip);
-                    DecodedMip gpu = TextureDecodeBackend.DecodeMipViaGpu(reference.Texture, mip);
+                    DecodedMip raw = TextureDecodeBackend.ReadUncompressedMip(((UnityEngine.Texture2D)reference.Texture), mip);
+                    DecodedMip gpu = TextureDecodeBackend.DecodeMipViaGpu(((UnityEngine.Texture2D)reference.Texture), mip);
                     CollectionAssert.AreEqual(raw.Rgba32, gpu.Rgba32, $"mip {mip}");
                 }
             }

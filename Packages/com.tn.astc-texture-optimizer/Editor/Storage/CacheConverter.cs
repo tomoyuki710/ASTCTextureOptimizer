@@ -53,17 +53,7 @@ namespace AstcTextureOptimizer.Editor
 
         public static bool TryParseFormat(string name, out AstcBlockFormat format)
         {
-            foreach (AstcBlockFormat candidate in AstcBlockFormat.All)
-            {
-                if (candidate.Name == name)
-                {
-                    format = candidate;
-                    return true;
-                }
-            }
-
-            format = default;
-            return false;
+            return AstcBlockFormat.TryFromName(name, out format);
         }
 
         private static CacheColorMip ToCache(MipColorMetrics m)
@@ -77,7 +67,7 @@ namespace AstcTextureOptimizer.Editor
                 tileSize = m.TileSize,
                 hasMinTileSsim = m.MinTileSsim.HasValue, minTileSsim = m.MinTileSsim ?? 0,
                 hasMaxTileMeanDeltaE = m.MaxTileMeanDeltaE.HasValue, maxTileMeanDeltaE = m.MaxTileMeanDeltaE ?? 0,
-                worstTileX = m.WorstTileX, worstTileY = m.WorstTileY,
+                worstTileX = m.WorstTileX, worstTileY = m.WorstTileY, worstExposure = m.WorstExposure,
                 highEdgeTileCount = m.HighEdgeTileCount,
                 hasHighEdgeMinTileSsim = m.HighEdgeMinTileSsim.HasValue, highEdgeMinTileSsim = m.HighEdgeMinTileSsim ?? 0,
                 hasHighEdgeMaxTileMeanDeltaE = m.HighEdgeMaxTileMeanDeltaE.HasValue, highEdgeMaxTileMeanDeltaE = m.HighEdgeMaxTileMeanDeltaE ?? 0,
@@ -95,7 +85,7 @@ namespace AstcTextureOptimizer.Editor
                 TileSize = c.tileSize,
                 MinTileSsim = c.hasMinTileSsim ? c.minTileSsim : (double?)null,
                 MaxTileMeanDeltaE = c.hasMaxTileMeanDeltaE ? c.maxTileMeanDeltaE : (double?)null,
-                WorstTileX = c.worstTileX, WorstTileY = c.worstTileY,
+                WorstTileX = c.worstTileX, WorstTileY = c.worstTileY, WorstExposure = c.worstExposure,
                 HighEdgeTileCount = c.highEdgeTileCount,
                 HighEdgeMinTileSsim = c.hasHighEdgeMinTileSsim ? c.highEdgeMinTileSsim : (double?)null,
                 HighEdgeMaxTileMeanDeltaE = c.hasHighEdgeMaxTileMeanDeltaE ? c.highEdgeMaxTileMeanDeltaE : (double?)null,

@@ -233,7 +233,7 @@ namespace AstcOptimizerDev
                     step.Restart();
                     for (int mip = 0; mip < current.MipCount; mip++)
                     {
-                        TextureDecodeBackend.DecodeMipViaGpu(current.Texture, mip);
+                        TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)current.Texture), mip);
                         decodedMipCount++;
                     }
 
@@ -246,7 +246,7 @@ namespace AstcOptimizerDev
                     step.Restart();
                     for (int mip = 0; mip < reference.MipCount; mip++)
                     {
-                        TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip);
+                        TextureDecodeBackend.ReadUncompressedMip(((Texture2D)reference.Texture), mip);
                         decodedMipCount++;
                     }
 
@@ -261,7 +261,7 @@ namespace AstcOptimizerDev
                         step.Restart();
                         for (int mip = 0; mip < imported.MipCount; mip++)
                         {
-                            TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip);
+                            TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)imported.Texture), mip);
                             decodedMipCount++;
                         }
 

@@ -168,9 +168,9 @@ namespace AstcOptimizerDev
                 bool readbackExact = true;
                 for (int mip = 0; mip < reference.MipCount; mip++)
                 {
-                    DecodedMip raw = TextureDecodeBackend.ReadUncompressedMip(reference.Texture, mip);
+                    DecodedMip raw = TextureDecodeBackend.ReadUncompressedMip(((Texture2D)reference.Texture), mip);
                     referenceMips.Add(raw);
-                    DecodedMip viaGpu = TextureDecodeBackend.DecodeMipViaGpu(reference.Texture, mip);
+                    DecodedMip viaGpu = TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)reference.Texture), mip);
                     readbackExact &= MaxAbsDiff(raw, viaGpu) == 0;
                 }
 
@@ -205,9 +205,9 @@ namespace AstcOptimizerDev
                 record.reproCandidate = reproCandidate.Name;
                 ImportedTexture again = backend.ImportCandidate(reproCandidate);
                 record.reproSameSessionEqual = again.RawSha256 == sessionHashes[reproCandidate.Name];
-                DecodedMip readableMip0 = TextureDecodeBackend.DecodeMipViaGpu(again.Texture, 0);
+                DecodedMip readableMip0 = TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)again.Texture), 0);
                 ImportedTexture nonReadable = backend.ImportCandidate(reproCandidate, false);
-                DecodedMip nonReadableMip0 = TextureDecodeBackend.DecodeMip0ViaDirectBlit(nonReadable.Texture);
+                DecodedMip nonReadableMip0 = TextureDecodeBackend.DecodeMip0ViaDirectBlit(((Texture2D)nonReadable.Texture));
                 record.nonReadableDecodeEqual = MaxAbsDiff(readableMip0, nonReadableMip0) == 0;
             }
 
@@ -245,7 +245,7 @@ namespace AstcOptimizerDev
             List<byte[]> importerMipBytes = new List<byte[]>();
             for (int mip = 0; mip < imported.MipCount; mip++)
             {
-                byte[] bytes = imported.Texture.GetPixelData<byte>(mip).ToArray();
+                byte[] bytes = ((Texture2D)imported.Texture).GetPixelData<byte>(mip).ToArray();
                 importerMipBytes.Add(bytes);
                 record.mipSha256.Add(Sha256(bytes));
                 int width = AstcMemoryEstimator.GetMipWidth(imported.Width, mip);
@@ -266,7 +266,7 @@ namespace AstcOptimizerDev
             DecodedMip gpuMip0 = null;
             for (int mip = 0; mip < imported.MipCount; mip++)
             {
-                DecodedMip gpu = TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip);
+                DecodedMip gpu = TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)imported.Texture), mip);
                 if (mip == 0)
                 {
                     gpuMip0 = gpu;
@@ -284,7 +284,7 @@ namespace AstcOptimizerDev
 
                 try
                 {
-                    DecodedMip cpu = TextureDecodeBackend.DecodeMipViaCpu(imported.Texture, mip);
+                    DecodedMip cpu = TextureDecodeBackend.DecodeMipViaCpu(((Texture2D)imported.Texture), mip);
                     int diff = MaxAbsDiff(gpu, cpu);
                     maxDiff = Math.Max(maxDiff, diff);
                     gpuEqualsCpu &= diff == 0;
@@ -298,7 +298,7 @@ namespace AstcOptimizerDev
 
             record.gpuEqualsCpu = gpuEqualsCpu;
             record.gpuCpuMaxAbsDiff = maxDiff;
-            record.directBlitEqualsGpuMip0 = MaxAbsDiff(TextureDecodeBackend.DecodeMip0ViaDirectBlit(imported.Texture), gpuMip0) == 0;
+            record.directBlitEqualsGpuMip0 = MaxAbsDiff(TextureDecodeBackend.DecodeMip0ViaDirectBlit(((Texture2D)imported.Texture)), gpuMip0) == 0;
 
             CompareWithEditorUtility(record, candidate, reference, referenceMips, importerMipBytes);
             return record;
@@ -355,7 +355,7 @@ namespace AstcOptimizerDev
             List<DecodedMip> result = new List<DecodedMip>();
             for (int mip = 0; mip < imported.MipCount; mip++)
             {
-                result.Add(TextureDecodeBackend.DecodeMipViaGpu(imported.Texture, mip));
+                result.Add(TextureDecodeBackend.DecodeMipViaGpu(((Texture2D)imported.Texture), mip));
             }
 
             return result;

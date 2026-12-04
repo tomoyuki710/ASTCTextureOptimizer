@@ -1,7 +1,6 @@
 using System;
 using System.Collections.Generic;
 using System.Security.Cryptography;
-using Unity.Collections;
 using UnityEditor;
 using UnityEngine;
 using UnityEngine.Experimental.Rendering;
@@ -16,7 +15,7 @@ namespace AstcTextureOptimizer.Editor
     {
         public ImportedTexture(
             string label,
-            Texture2D texture,
+            Texture texture,
             TextureImporterFormat requestedFormat,
             int requestedQuality,
             long[] mipByteCounts,
@@ -29,7 +28,8 @@ namespace AstcTextureOptimizer.Editor
             Width = texture.width;
             Height = texture.height;
             MipCount = texture.mipmapCount;
-            Format = texture.format;
+            FaceCount = TextureFaces.GetFaceCount(texture);
+            Format = TextureFaces.GetFormat(texture);
             GraphicsFormat = texture.graphicsFormat;
             IsSrgb = GraphicsFormatUtility.IsSRGBFormat(texture.graphicsFormat);
             MipByteCounts = mipByteCounts;
@@ -38,17 +38,22 @@ namespace AstcTextureOptimizer.Editor
 
         public string Label { get; }
 
-        public Texture2D Texture { get; }
+        /// <summary>Texture2D か Cubemap。</summary>
+        public Texture Texture { get; }
 
         public TextureImporterFormat RequestedFormat { get; }
 
         public int RequestedQuality { get; }
 
+        /// <summary>1 面の幅（2D ではテクスチャの幅）。</summary>
         public int Width { get; }
 
         public int Height { get; }
 
         public int MipCount { get; }
+
+        /// <summary>面の数。2D は 1、Cube は 6。</summary>
+        public int FaceCount { get; }
 
         public TextureFormat Format { get; }
 
@@ -77,6 +82,12 @@ namespace AstcTextureOptimizer.Editor
         /// <see cref="UnityImporterBackend.IsRawHashEnabled"/> が false のとき（既定）は null。
         /// </summary>
         public string RawSha256 { get; }
+
+        /// <summary>1 mip の生データ。Cube は 6 面を連結したもの（<see cref="TextureFaces.ReadRawMip"/>）。</summary>
+        public byte[] GetRawMip(int mipLevel)
+        {
+            return TextureFaces.ReadRawMip(Texture, mipLevel);
+        }
     }
 
     /// <summary>
@@ -113,12 +124,15 @@ namespace AstcTextureOptimizer.Editor
         /// </summary>
         public bool IsRawHashEnabled { get; set; }
 
-        /// <summary>非圧縮参照: Android を RGBA32 に明示し、その他の設定は保持する。</summary>
-        public ImportedTexture ImportReference()
+        /// <summary>
+        /// 非圧縮参照: Android を RGBA32 に明示し、その他の設定は保持する。
+        /// HDR の素材（isHdr）では RGBAHalf にする（RGBA32 だと RGBM で符号化され、HDR の値そのものではなくなるため）。
+        /// </summary>
+        public ImportedTexture ImportReference(bool isHdr = false)
         {
             TextureImporterPlatformSettings android = _source.CreateAndroidOverrideBase();
-            android.format = TextureImporterFormat.RGBA32;
-            return Import("Reference(RGBA32)", android, true);
+            android.format = isHdr ? TextureImporterFormat.RGBAHalf : TextureImporterFormat.RGBA32;
+            return Import(isHdr ? "Reference(RGBAHalf)" : "Reference(RGBA32)", android, true);
         }
 
         /// <summary>現行版: 元と同じ Android 設定（override の有無も含めて再現）。</summary>
@@ -176,10 +190,10 @@ namespace AstcTextureOptimizer.Editor
             MetricsProfiling.Import.End();
 
             MetricsProfiling.ImportRead.Begin();
-            Texture2D texture = AssetDatabase.LoadAssetAtPath<Texture2D>(WorkingAssetPath);
+            Texture texture = TextureFaces.Load(WorkingAssetPath);
             if (texture == null)
             {
-                throw new InvalidOperationException(Loc.T($"インポート結果の Texture2D を読み込めません: {WorkingAssetPath}", $"Cannot load the imported Texture2D: {WorkingAssetPath}"));
+                throw new InvalidOperationException(Loc.T($"インポート結果のテクスチャを読み込めません: {WorkingAssetPath}", $"Cannot load the imported texture: {WorkingAssetPath}"));
             }
 
             TextureImporterFormat requestedFormat = androidSettings != null ? androidSettings.format : _source.EffectiveFormat;
@@ -215,13 +229,13 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>mip ごとのバイト数を入れる。isHashEnabled のときは、生データの SHA-256 も計算して返す（それ以外は null）。</summary>
-        private static string ReadMipBytes(Texture2D texture, long[] mipBytes, bool isHashEnabled)
+        private static string ReadMipBytes(Texture texture, long[] mipBytes, bool isHashEnabled)
         {
             if (!isHashEnabled)
             {
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
                 {
-                    mipBytes[mip] = texture.GetPixelData<byte>(mip).Length;
+                    mipBytes[mip] = TextureFaces.GetRawMipLength(texture, mip);
                 }
 
                 return null;
@@ -231,8 +245,7 @@ namespace AstcTextureOptimizer.Editor
             {
                 for (int mip = 0; mip < texture.mipmapCount; mip++)
                 {
-                    NativeArray<byte> data = texture.GetPixelData<byte>(mip);
-                    byte[] bytes = data.ToArray();
+                    byte[] bytes = TextureFaces.ReadRawMip(texture, mip);
                     mipBytes[mip] = bytes.LongLength;
                     hash.AppendData(bytes);
                 }

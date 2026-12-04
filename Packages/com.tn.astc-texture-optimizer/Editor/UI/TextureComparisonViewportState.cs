@@ -14,6 +14,9 @@ namespace AstcTextureOptimizer.Editor
         public static readonly float[] ZoomSteps = { 0.125f, 0.25f, 0.5f, 1f, 2f, 4f, 8f, 16f, 32f };
 
         public int MipLevel;
+
+        /// <summary>HDR の素材だけ: 表示に掛ける露出（EV）。</summary>
+        public int Exposure;
         public PreviewZoomMode ZoomMode = PreviewZoomMode.Fit;
 
         /// <summary>Fixed のときの倍率（1 テクセルあたりの物理ピクセル数）。</summary>

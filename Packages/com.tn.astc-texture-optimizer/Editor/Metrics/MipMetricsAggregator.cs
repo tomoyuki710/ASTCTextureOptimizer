@@ -20,6 +20,13 @@ namespace AstcTextureOptimizer.Editor
             Composites = new List<PreparedColorImage[]>();
             Normals = new List<DecodedNormals>();
 
+            if (usage == TextureUsage.HdrColor)
+            {
+                // 露出ごとの画像は評価のときに 1 つずつ作る（全部の露出の分を同時に持つと、大きい Cube でメモリが足りなくなる）。
+                Exposures = HdrExposure.SelectExposures(mips[0].Hdr);
+                return;
+            }
+
             foreach (DecodedMip mip in mips)
             {
                 if (usage == TextureUsage.LinearData)
@@ -69,6 +76,9 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>法線マップの参照の並びが想定と違うときの理由（問題が無ければ null）。あれば評価しない。</summary>
         public LocText NormalLayoutProblem { get; }
+
+        /// <summary>HdrColor 用途だけ: 露出の範囲（EV、昇順、1 EV ごと）。それ以外は null。</summary>
+        public int[] Exposures { get; }
     }
 
     /// <summary>
@@ -135,6 +145,15 @@ namespace AstcTextureOptimizer.Editor
                     metrics.ChannelMips.Add(ChannelMetrics.Evaluate(referenceMip, candidateMip, mip, reference.Parameters));
                     MetricsProfiling.Channel.End();
                 }
+                else if (reference.Usage == TextureUsage.HdrColor)
+                {
+                    if (!candidateMip.IsHdr)
+                    {
+                        return CandidateMetrics.CreateFailed(candidate, payloadBytes, reference.Usage, Loc.Text("HDR の値に復号されていない", "Not decoded to HDR values"));
+                    }
+
+                    metrics.ColorMips.Add(EvaluateHdr(reference, referenceMip, candidateMip, mip));
+                }
                 else if (reference.Usage == TextureUsage.ColorWithAlpha)
                 {
                     metrics.AlphaMips.Add(AlphaMetrics.Evaluate(referenceMip, candidateMip, reference.Composites[mip], mip, cutoffs, reference.Parameters));
@@ -147,6 +166,34 @@ namespace AstcTextureOptimizer.Editor
             }
 
             return metrics;
+        }
+
+        /// <summary>HDR の 1 mip: 露出ごとに 8 ビットの画像にして色の指標で測り、最悪値にまとめる。</summary>
+        private static MipColorMetrics EvaluateHdr(PreparedReference reference, DecodedMip referenceMip, DecodedMip candidateMip, int mipLevel)
+        {
+            // 範囲の段が多いときは間引いて測り、一番悪かった露出の両隣がまだなら追加で測る（間引きで最悪の露出を外さないため）。
+            List<int> measured = HdrExposure.SelectCoarse(reference.Exposures);
+            List<MipColorMetrics> perExposure = new List<MipColorMetrics>(measured.Count + 2);
+            foreach (int ev in measured)
+            {
+                perExposure.Add(EvaluateExposure(reference, referenceMip, candidateMip, mipLevel, ev));
+            }
+
+            int worstExposure = HdrExposure.Merge(perExposure, measured).WorstExposure;
+            foreach (int ev in HdrExposure.GetNeighbors(reference.Exposures, worstExposure, measured))
+            {
+                measured.Add(ev);
+                perExposure.Add(EvaluateExposure(reference, referenceMip, candidateMip, mipLevel, ev));
+            }
+
+            return HdrExposure.Merge(perExposure, measured);
+        }
+
+        private static MipColorMetrics EvaluateExposure(PreparedReference reference, DecodedMip referenceMip, DecodedMip candidateMip, int mipLevel, int ev)
+        {
+            PreparedColorImage exposedReference = PreparedColorImage.FromOpaque(HdrExposure.Apply(referenceMip, ev));
+            PreparedColorImage exposedCandidate = PreparedColorImage.FromOpaque(HdrExposure.Apply(candidateMip, ev));
+            return ColorMetrics.Evaluate(exposedReference, exposedCandidate, mipLevel, reference.Parameters);
         }
     }
 }

@@ -290,7 +290,33 @@ Choose the display language of the tool with "Language" at the top right of the 
 | Color | Texture Type is Default, sRGB on, alpha fully opaque | Color difference (ΔE2000), SSIM, worst local values |
 | Color (with alpha) | Same as above, with pixels whose alpha is not opaque | Alpha error, and color difference when composited over black, white and gray backgrounds |
 | Normal map | Texture Type is Normal map | Difference in normal direction (angle). Decoded according to the Android Normal Map Encoding (DXT5nm and so on) |
+| Color (HDR) | HDR images (EXR, HDR), Texture Type is Default, sRGB on | Decoded back to HDR values and measured with the same metrics as Color at several exposures. The judgment uses the values at the worst exposure |
 | Data (Linear) | Texture Type is Default, sRGB off (masks and so on) | Error of each of the R, G, B and A values. For channels with values near only 0 or 1 (such as Metallic), the difference in classification at 0.5 is also checked |
+
+### Cube textures such as skyboxes
+
+Textures whose Texture Shape is Cube (with Texture Type Default) can also be analyzed.
+
+- The six faces are evaluated as one image, placed side by side. In the comparison window they are shown from left to right in the order +X, −X, +Y, −Y, +Z, −Z.
+- The size shown is the size of one face, and the memory is the total of the six faces.
+- Whether the seams between faces are visible is not evaluated. If that matters, check it in Unity's Scene view or a similar view.
+- Cube textures made from HDR images (EXR, HDR) can also be analyzed (see "HDR images (EXR, HDR)" below).
+
+### HDR images (EXR, HDR)
+
+On Android, an HDR image is stored in one of the following two ways. Both can be analyzed, for 2D and for Cube (skyboxes).
+
+| Current Android format | Content | Candidates |
+|---|---|---|
+| ASTC (4x4 to 12x12; this is Unity's default) | HDR values stored in LDR ASTC with the RGBM encoding (a brightness multiplier in alpha) | The 6 ASTC formats |
+| ASTC HDR (4x4 to 12x12) | ASTC that holds the HDR values as they are | The 6 ASTC HDR formats |
+
+- Candidates are searched only within the same family as the current format. A change from ASTC to ASTC HDR (or the reverse) is not suggested, because some devices do not support ASTC HDR.
+- HDR values cannot be shown on screen as they are, so the evaluation uses images at several exposures. The exposure range is decided automatically from the brightness of the texture (from the exposure where bright areas are not blown out to the exposure where dark areas become visible). The judgment uses the worst value in that range.
+- In the comparison window, "Exposure" in the toolbar switches the exposure to look at. When the window opens, it is set to the exposure with the largest degradation. "Go to the worst area" switches to that exposure before moving.
+- Alpha is not evaluated.
+- The evaluation uses the result of decoding in the Unity Editor. It can differ from how the texture looks on a device (tone mapping and exposure settings).
+- Only projects whose color space is Linear are supported.
 
 The following textures are not collected for analysis. When selected directly, they are "Excluded" with a reason. When a folder is selected, they are counted neither in the number nor in "Excluded".
 
@@ -299,14 +325,15 @@ The following textures are not collected for analysis. When selected directly, t
 
 The following textures are analyzed, but shown as "Not applicable" with a reason in the list.
 
-- HDR images (EXR, HDR)
-- Shapes other than Texture2D (Cube, arrays and so on)
+- HDR images (EXR, HDR) with sRGB off, with a Texture Type other than Default, or in a project whose color space is Gamma
+- Shapes other than 2D and Cube (arrays, 3D)
+- Cube textures whose Texture Type is not Default
 - Texture Types other than Default and Normal map, such as Sprite and Lightmap
-- Textures whose current Android settings use a format other than ASTC
+- Textures whose current Android settings use a format other than ASTC (for HDR images, other than ASTC and ASTC HDR; LDR images set to ASTC HDR are also not applicable)
 
 ## How judging works
 
-1. The original image is imported uncompressed (RGBA32) and used as the reference for comparison.
+1. The original image is imported uncompressed (RGBA32; RGBAHalf for HDR images) and used as the reference for comparison.
 2. The current settings and each candidate format (Compressor Quality is Best) are actually imported and decoded in Unity.
 3. They are compared with the reference using metrics for each usage. Not only the overall average but also the worst value of each local area (tile) is checked.
 4. Among the candidates whose difference from the original image is within the quality level and that are not much worse than the current settings, the smallest is recommended.

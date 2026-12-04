@@ -61,6 +61,11 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>Import 設定から決まる用途の評価器の版。色テクスチャ（既存の評価器だけを使う）なら null。</summary>
         public static string DescribeUsageEvaluator(TextureImporter importer)
         {
+            if (TextureUsageClassifier.IsHdrSource(importer.assetPath))
+            {
+                return "hdr:" + HdrExposure.EvaluatorVersion;
+            }
+
             if (importer.textureType == TextureImporterType.NormalMap)
             {
                 return "normal:" + NormalEvaluatorVersion;

@@ -84,9 +84,11 @@ namespace AstcTextureOptimizer.Editor
             result.Width = Source.width;
             result.Height = Source.height;
             result.MipCount = Source.mipCount;
+            result.FaceCount = Math.Max(1, Source.faceCount);
+            result.HdrExposures = usage == TextureUsage.HdrColor ? Source.hdrExposures : null;
             result.CurrentFormat = format.Name;
             result.CurrentQuality = Source.currentQuality;
-            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(Source.width, Source.height, Source.mipCount, format);
+            result.CurrentBytes = AstcMemoryEstimator.CalculateTotalBytes(Source.width, Source.height, Source.mipCount, format, result.FaceCount);
             result.Usage = usage;
             result.BaselineMetrics = baseline;
             return true;
@@ -130,6 +132,8 @@ namespace AstcTextureOptimizer.Editor
             Source.width = result.Width;
             Source.height = result.Height;
             Source.mipCount = result.MipCount;
+            Source.faceCount = result.FaceCount;
+            Source.hdrExposures = result.HdrExposures;
             Source.isSrgb = isSrgb;
             Source.usage = result.Usage.ToString();
             Source.hasBaseline = true;

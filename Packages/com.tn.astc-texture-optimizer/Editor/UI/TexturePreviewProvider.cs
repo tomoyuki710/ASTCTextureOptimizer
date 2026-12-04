@@ -53,10 +53,11 @@ namespace AstcTextureOptimizer.Editor
         }
 
         /// <summary>mip を取得する（未復号のときだけ復号する）。</summary>
-        public DecodedMip GetMip(PreviewImage image, int mipLevel)
+        /// <param name="exposure">HDR の素材だけ: 掛ける露出（EV）。</param>
+        public DecodedMip GetMip(PreviewImage image, int mipLevel, int exposure = 0)
         {
             ThrowIfDisposed();
-            return image.GetMip(mipLevel, () => Counters.DecodeCount++);
+            return image.GetMip(mipLevel, () => Counters.DecodeCount++, exposure);
         }
 
         /// <summary>指定した対象以外を解放する（素材や対象を切り替えたとき）。</summary>
@@ -97,26 +98,26 @@ namespace AstcTextureOptimizer.Editor
             using (TemporaryTextureWorkspace workspace = TemporaryTextureWorkspace.Create())
             {
                 UnityImporterBackend backend = new UnityImporterBackend(workspace, snapshot);
-                ImportedTexture imported = ImportTarget(backend, target);
+                bool isHdrSource = TextureUsageClassifier.IsHdrSource(snapshot.AssetPath);
+                ImportedTexture imported = ImportTarget(backend, target, isHdrSource);
                 Counters.ImportCount++;
 
-                Texture2D texture = imported.Texture;
-                byte[][] rawMips = new byte[texture.mipmapCount][];
+                byte[][] rawMips = new byte[imported.MipCount][];
                 for (int mip = 0; mip < rawMips.Length; mip++)
                 {
-                    rawMips[mip] = texture.GetPixelData<byte>(mip).ToArray();
+                    rawMips[mip] = imported.GetRawMip(mip);
                 }
 
-                return new PreviewImage(target, imported.Width, imported.Height, imported.Format, imported.IsSrgb, rawMips);
+                return new PreviewImage(target, imported.Width, imported.Height, imported.Format, imported.IsSrgb, rawMips, imported.FaceCount, isHdrSource);
             }
         }
 
-        private static ImportedTexture ImportTarget(UnityImporterBackend backend, PreviewTarget target)
+        private static ImportedTexture ImportTarget(UnityImporterBackend backend, PreviewTarget target, bool isHdrSource)
         {
             switch (target.Source)
             {
                 case PreviewSource.Reference:
-                    return backend.ImportReference();
+                    return backend.ImportReference(isHdrSource);
                 case PreviewSource.Current:
                     return backend.ImportCurrent();
                 default:

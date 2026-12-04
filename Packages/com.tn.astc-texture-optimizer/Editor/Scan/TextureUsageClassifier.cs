@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.IO;
 using UnityEditor;
+using UnityEngine;
 
 namespace AstcTextureOptimizer.Editor
 {
@@ -41,16 +42,24 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>インポート前に Importer 設定だけで判定できる対象外を除外する。</summary>
         public static UsageClassification ClassifyBySettings(AndroidImportSnapshot snapshot)
         {
-            if (HdrExtensions.Contains(Path.GetExtension(snapshot.AssetPath)))
-            {
-                return NotApplicable(Loc.Text("HDR 画像（EXR/HDR）は、このツールでは扱わない", "HDR images (EXR/HDR) are not handled by this tool"));
-            }
-
-            if (snapshot.TextureShape != TextureImporterShape.Texture2D)
+            bool isCube = snapshot.TextureShape == TextureImporterShape.TextureCube;
+            if (!isCube && snapshot.TextureShape != TextureImporterShape.Texture2D)
             {
                 return NotApplicable(Loc.Text(
-                    $"Texture Shape が {snapshot.TextureShape} のテクスチャは、このツールでは扱わない（2D だけを扱う）",
-                    $"Textures whose Texture Shape is {snapshot.TextureShape} are not handled by this tool (only 2D is handled)"));
+                    $"Texture Shape が {snapshot.TextureShape} のテクスチャは、このツールでは扱わない（2D と Cube だけを扱う）",
+                    $"Textures whose Texture Shape is {snapshot.TextureShape} are not handled by this tool (only 2D and Cube are handled)"));
+            }
+
+            if (isCube && snapshot.TextureType != TextureImporterType.Default)
+            {
+                return NotApplicable(Loc.Text(
+                    $"Texture Shape が Cube で Texture Type が {snapshot.TextureType} のテクスチャは、このツールでは扱わない（Cube は Default だけを扱う）",
+                    $"Cube textures whose Texture Type is {snapshot.TextureType} are not handled by this tool (only Default is handled for Cube)"));
+            }
+
+            if (IsHdrSource(snapshot.AssetPath))
+            {
+                return ClassifyHdr(snapshot);
             }
 
             switch (snapshot.TextureType)
@@ -77,6 +86,38 @@ namespace AstcTextureOptimizer.Editor
             }
 
             return new UsageClassification(TextureUsage.Color, null);
+        }
+
+        /// <summary>元ファイルが HDR 画像（.exr / .hdr）か。</summary>
+        public static bool IsHdrSource(string assetPath)
+        {
+            return HdrExtensions.Contains(Path.GetExtension(assetPath));
+        }
+
+        private static UsageClassification ClassifyHdr(AndroidImportSnapshot snapshot)
+        {
+            if (snapshot.TextureType != TextureImporterType.Default)
+            {
+                return NotApplicable(Loc.Text(
+                    $"HDR 画像（EXR/HDR）で Texture Type が {snapshot.TextureType} のテクスチャは、このツールでは扱わない",
+                    $"HDR images (EXR/HDR) whose Texture Type is {snapshot.TextureType} are not handled by this tool"));
+            }
+
+            if (PlayerSettings.colorSpace != ColorSpace.Linear)
+            {
+                return NotApplicable(Loc.Text(
+                    "色空間が Gamma のプロジェクトの HDR 画像（EXR/HDR）は、評価の確認が済んでいないため対象外",
+                    "HDR images (EXR/HDR) in a project whose color space is Gamma are not applicable because their evaluation has not been verified yet"));
+            }
+
+            if (!snapshot.IsSrgb)
+            {
+                return NotApplicable(Loc.Text(
+                    "sRGB オフの HDR 画像（EXR/HDR）は、評価の確認が済んでいないため対象外",
+                    "HDR images (EXR/HDR) with sRGB off are not applicable because their evaluation has not been verified yet"));
+            }
+
+            return new UsageClassification(TextureUsage.HdrColor, null);
         }
 
         /// <summary>

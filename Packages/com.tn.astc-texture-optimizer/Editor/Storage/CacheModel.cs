@@ -30,6 +30,12 @@ namespace AstcTextureOptimizer.Editor
         public int width;
         public int height;
         public int mipCount;
+
+        /// <summary>面の数（Cube は 6）。この項目が無い古いファイルでは 0 になり、1 として扱う。</summary>
+        public int faceCount;
+
+        /// <summary>HDR の素材だけ: 露出の範囲（EV、昇順、1 EV ごと）。</summary>
+        public int[] hdrExposures;
         public bool isSrgb;
         public string usage;
 
@@ -129,6 +135,9 @@ namespace AstcTextureOptimizer.Editor
         public double maxTileMeanDeltaE;
         public int worstTileX;
         public int worstTileY;
+
+        /// <summary>HDR の素材だけ: 一番悪かった露出（EV）。</summary>
+        public int worstExposure;
         public int highEdgeTileCount;
         public bool hasHighEdgeMinTileSsim;
         public double highEdgeMinTileSsim;

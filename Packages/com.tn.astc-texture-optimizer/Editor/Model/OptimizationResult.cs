@@ -78,11 +78,22 @@ namespace AstcTextureOptimizer.Editor
         /// <summary>解析時の現行の形式・品質の署名（キャッシュ有効時のみ）。適用の直前の確認に使う。</summary>
         public string CurrentSignature;
 
+        /// <summary>1 面の寸法（2D ではテクスチャの寸法）。</summary>
         public int Width;
         public int Height;
         public int MipCount;
 
+        /// <summary>面の数。2D は 1、Cube は 6。指標と比較の画像は、面を左から右へ並べた 1 枚（幅は Width × FaceCount）で扱う。</summary>
+        public int FaceCount = 1;
+
         public string CurrentFormat;
+
+        /// <summary>今の形式が ASTC HDR か（候補は、今の形式と同じ系統の中だけで探す）。</summary>
+        public bool IsCurrentHdrFormat => AstcBlockFormat.TryFromName(CurrentFormat, out AstcBlockFormat format) && format.IsHdr;
+
+        /// <summary>HDR の素材（用途が HdrColor）だけ: 露出の範囲（EV、昇順、1 EV ごと）。それ以外は null。</summary>
+        public int[] HdrExposures;
+
         public int CurrentQuality;
         public long CurrentBytes;
         public CandidateMetrics BaselineMetrics;

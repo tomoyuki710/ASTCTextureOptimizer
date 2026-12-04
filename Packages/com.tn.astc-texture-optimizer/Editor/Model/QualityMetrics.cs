@@ -19,6 +19,12 @@ namespace AstcTextureOptimizer.Editor
 
         /// <summary>データ用テクスチャ（textureType = Default、sRGB オフ。マスクなど）。格納値をチャンネルごとに評価する（仕様第6.4節）。</summary>
         LinearData,
+
+        /// <summary>
+        /// HDR の色テクスチャ（.exr / .hdr。RGBM で符号化した ASTC か、ASTC HDR）。HDR の値に戻し、露出を数段階変えて
+        /// 色の指標で測る（<see cref="HdrExposure"/>）。指標の入れ物は色と同じ（ColorMips）。
+        /// </summary>
+        HdrColor,
     }
 
     /// <summary>1 mip の法線の指標（参照 vs 対象。角度は度）。</summary>
@@ -103,6 +109,12 @@ namespace AstcTextureOptimizer.Editor
         public double? MaxTileMeanDeltaE;
         public int WorstTileX;
         public int WorstTileY;
+
+        /// <summary>
+        /// HDR の素材だけ: 一番悪かった露出（EV）。値は全部の露出の中の最悪値で、<see cref="WorstTileX"/> と
+        /// <see cref="WorstTileY"/> はこの露出での場所。HDR 以外では 0 のまま使わない。
+        /// </summary>
+        public int WorstExposure;
 
         /// <summary>参照の勾配が強い（文字・細線・エッジ）タイルの数と、その中の最悪値。</summary>
         public int HighEdgeTileCount;
