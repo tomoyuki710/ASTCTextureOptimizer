@@ -1,376 +1,376 @@
 # ASTC Texture Optimizer
 
-[English](README.en.md) | 日本語
+English | [日本語](README.ja.md)
 
-Android 向けのテクスチャの ASTC 形式を選ぶための、Unity Editor 用のツールです。
+A Unity Editor tool that helps you choose the ASTC format for Android textures.
 
-テクスチャを実際に Unity で ASTC にインポートし、その結果を元画像と比べて画質を測ります。画質の基準を満たす形式のうち、最も容量が小さい ASTC の形式（ブロックサイズ）を提案します。提案は比較ウィンドウで目で確かめてから Import 設定に適用でき、いつでも元の設定に戻せます。
+It actually imports each texture as ASTC in Unity and measures the quality by comparing the result with the original image. Among the formats that meet the quality level, it recommends the ASTC format (block size) with the smallest size. You can check a recommendation by eye in the comparison window before applying it to the Import settings, and you can revert to the original settings at any time.
 
-![比較ウィンドウの動き（並べて比べる、最も劣化した場所へ拡大する、差分を表示する）](images/demo_compare.gif)
+![The comparison window in action (side by side, zooming to the worst area, diff view)](images/en/demo_compare.gif)
 
-![解析ウィンドウの全体](images/00_overview.png)
+![The whole analysis window](images/en/00_overview.png)
 
-## 主な機能
+## Features
 
-- **実際のインポート結果で判定**: ASTC 4x4〜12x12 の 6 形式を Unity で実際にインポートして復号し、元画像（非圧縮）と比べます。推定や模擬の圧縮は使いません。
-- **用途ごとの評価**: 色、アルファ付きの色、法線マップ、データ用テクスチャ（マスクなど、sRGB オフ）を、それぞれに合った方法で評価します。
-- **画質改善の提案**: 今の設定では画質の基準を満たさない素材には、基準を満たす形式を提案します（容量は増えます）。
-- **原寸の比較ウィンドウ**: 元画像・今の設定・候補を並べ、拡大・差分・「最も劣化した場所」で確かめられます。
-- **適用と元に戻す**: 1 件ずつ、またはまとめて Android の Import 設定に適用できます。保存した記録をもとに、元の設定に戻せます。
-- **キャッシュ**: 測った値を保存し、変わった素材だけを測り直します。
-- **日本語と英語の表示**: 表示の言語を選べます。既定は OS の言語に合わせます。
+- **Judged by actual import results**: The six formats from ASTC 4x4 to 12x12 are actually imported and decoded in Unity, and compared with the original image (uncompressed). No estimation or simulated compression is used.
+- **Evaluation for each usage**: Color, color with alpha, normal maps and data textures (masks and so on, sRGB off) are each evaluated in a way that suits them.
+- **Quality improvement suggestions**: For textures whose current settings do not meet the quality level, a format that meets it is suggested (the size increases).
+- **Full-size comparison window**: Show the original image, the current settings and a candidate side by side, and check them with zoom, diff and "worst area".
+- **Apply and revert**: Apply to the Android Import settings one by one or all at once. Revert to the original settings using the saved records.
+- **Cache**: Measured values are saved, and only textures that changed are measured again.
+- **Japanese and English display**: You can choose the display language. By default it follows the OS language.
 
-## 動作環境
+## Requirements
 
-| 項目 | 内容 |
+| Item | Details |
 |---|---|
-| Unity | 6000.0 以降（動作を確認したのは 6000.3.28f1・Windows の Editor だけです） |
-| モジュール | Android Build Support |
-| Build target | Android（ツールは切り替えません。あらかじめ切り替えてください） |
-| テクスチャ圧縮の上書き | Build Profiles ウィンドウ（File > Build Profiles）の「Asset Import Overrides」にある「Texture Compression」を「No Override」（既定）のままにする。Force Fast Compressor などで上書きしていると、実際のビルドと違う圧縮で測ることになるため、解析しません |
+| Unity | 6000.0 or later (tested only with 6000.3.28f1 on the Windows Editor) |
+| Module | Android Build Support |
+| Build target | Android (the tool does not switch it; switch it beforehand) |
+| Texture compression override | Keep "Texture Compression" under "Asset Import Overrides" in the Build Profiles window (File > Build Profiles) at "No Override" (the default). If it is overridden with Force Fast Compressor or similar, the measurements would use a compression different from the actual build, so analysis is not run |
 
-条件を満たしていないときは、解析ウィンドウの上部に赤い表示で理由が出ます。
+If a requirement is not met, the reason is shown in red at the top of the analysis window.
 
-## インストール
+## Installation
 
-1. Unity のメニュー **Window > Package Manager** を開きます。
-2. 左上の **＋** ボタンから **Install package from git URL...** を選びます。
-3. 次の URL を入力して **Install** を押します。
+1. Open **Window > Package Manager** in Unity.
+2. Choose **Install package from git URL...** from the **+** button at the top left.
+3. Enter the following URL and press **Install**.
 
 ```
 https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer
 ```
 
-この URL では、最新の版（main ブランチ）が入ります。版を固定したいときは、URL の末尾に `#` とバージョンのタグを付けます（例: `#v1.2.2`）。タグの一覧は [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags) で見られます。
+This URL installs the latest version (the main branch). To pin a version, add `#` and a version tag to the end of the URL (for example, `#v1.2.2`). The list of tags is on [Tags](https://github.com/tomoyuki710/ASTCTextureOptimizer/tags).
 
 ```
 https://github.com/tomoyuki710/ASTCTextureOptimizer.git?path=/Packages/com.tn.astc-texture-optimizer#v1.2.2
 ```
 
-解析中だけ作る一時フォルダを Git に含めないよう、プロジェクトの `.gitignore` に次の 2 行を足すことをおすすめします。
+To keep the temporary folder that is created only during analysis out of Git, we recommend adding the following two lines to your project's `.gitignore`.
 
 ```
 /[Aa]ssets/__AstcOptimizerTemp/
 /[Aa]ssets/__AstcOptimizerTemp.meta
 ```
 
-## クイックスタート
+## Quick start
 
-1. Build target を Android にします。
-2. メニュー **Tools > ASTC Texture Optimizer** を開きます。
-3. Project ウィンドウで、テクスチャかフォルダを選びます。
-4. 「**選択した素材を解析**」を押します。
-5. 結果の行の「**比較**」で画質を確かめ、問題がなければ「**適用**」を押します。
+1. Set the build target to Android.
+2. Open **Tools > ASTC Texture Optimizer**.
+3. Select textures or folders in the Project window.
+4. Press "**Analyze selected**".
+5. Check the quality with "**Compare**" on a result row, and press "**Apply**" if there is no problem.
 
-## 使い方
+## Usage
 
-### 1. ウィンドウを開く
+### 1. Open the window
 
-メニュー **Tools > ASTC Texture Optimizer** で「ASTC Optimizer」ウィンドウが開きます。開いただけでは何もしません。
+**Tools > ASTC Texture Optimizer** opens the "ASTC Optimizer" window. Opening it does nothing by itself.
 
-![解析ウィンドウ](images/01_analysis_window.png)
+![The analysis window](images/en/01_analysis_window.png)
 
-（操作の説明の画像は、文字を読みやすくするため、ウィンドウの幅を狭くして撮り、2 倍に拡大しています。そのため、一覧の行の右側が切れています。）
+(To make the text easier to read, the images that explain operations were taken with a narrow window and enlarged 2x. Therefore the right side of the result rows is cut off.)
 
-| 番号 | 名前 | 内容 |
+| No. | Name | Description |
 |---|---|---|
-| ① | 画質の基準 | 判定に使う基準を選びます（[4. 画質の基準](#4-画質の基準)）。 |
-| ② | 表示の言語 | 「自動（OS の言語）」「日本語」「English」から選びます（[8. 表示の言語](#8-表示の言語)）。 |
-| ③ | 選択した素材を解析 | Project ウィンドウで選んだ素材を解析します。ボタンには、解析の対象になるテクスチャの数が出ます。 |
-| ④ | キャッシュ | 保存済みの測定値の件数と容量。「キャッシュをすべて削除」で消せます（[7. キャッシュ](#7-キャッシュ)）。 |
-| ⑤ | 集計 | 解析した件数、状態ごとの件数、テクスチャのメモリの削減量（推定）、画質改善による容量の増加。 |
-| ⑥ | まとめて適用・元に戻す | 「推奨をまとめて適用」「適用したものをすべて元に戻す」（[6. 適用と元に戻す](#6-適用と元に戻す)）。 |
-| ⑦ | 結果の一覧 | 素材ごとの判定（[3. 結果の見方](#3-結果の見方)）。 |
+| 1 | Quality level | Choose the level used for judging ([4. Quality level](#4-quality-level)). |
+| 2 | Language | Choose the display language from "Auto (OS language)", "日本語" and "English" ([8. Display language](#8-display-language)). |
+| 3 | Analyze selected | Analyzes the textures selected in the Project window. The button shows the number of textures to analyze. |
+| 4 | Cache | The number and size of saved measurements. "Delete all cache" deletes them ([7. Cache](#7-cache)). |
+| 5 | Summary | The number analyzed, the number for each status, the texture memory saved (estimate) and the size increase from quality improvements. |
+| 6 | Apply all / revert all | "Apply all recommended" and "Revert all applied" ([6. Apply and revert](#6-apply-and-revert)). |
+| 7 | Result list | The result for each texture ([3. Reading the results](#3-reading-the-results)). |
 
-### 2. 解析する
+### 2. Analyze
 
-1. Project ウィンドウで、テクスチャかフォルダを選びます。複数選べます。フォルダを選ぶと、その下のテクスチャ（Texture2D）をすべて解析します。
-2. ボタンに出る件数（例: 「選択した素材を解析（20 件）」）で、解析の対象になるテクスチャの数を確かめます。
-3. 「**選択した素材を解析**」を押します。
+1. Select textures or folders in the Project window. You can select several. When you select a folder, all textures (Texture2D) under it are analyzed.
+2. Check the number of textures to analyze on the button (for example, "Analyze selected (20)").
+3. Press "**Analyze selected**".
 
-- 解析しても、元画像・`.meta`・Import 設定は変更しません。素材を一時フォルダ（`Assets/__AstcOptimizerTemp/`）に複製してインポートし、終わったら消します。
-- 対象は `Assets/` の下のテクスチャ（Texture2D）だけです。選んだもののうち、対象にならないもの（`Packages/` の中の素材、マテリアルなどの Texture2D ではない素材）は「除外」になります。
-  - ボタンを押す前は、ボタンの右に「除外 2 件」のように件数が出ます。マウスを置くと、項目と理由が出ます。
-  - ボタンを押した後は、項目と理由が「除外:」として表示されます。
-- 対象が 0 件のときは、ボタンを押せません。
-- 解析中は、候補の形式ごとに Unity のインポートが続きます。その間は「Importing」の表示が出て Editor が止まるので、**Editor はほとんど操作できません**。素材の多いフォルダは、作業の手が空いているときに解析してください。
-  - 途中で止めるときは「Cancel」を押します。評価済みの結果は残り、「Resume」で続きから再開できます。
-  - 2 回目からは、変わっていない素材は保存済みの測定値（キャッシュ）を使うので、ほとんどインポートせずに終わります。
+- Analysis does not change the original images, `.meta` files or Import settings. Textures are copied to a temporary folder (`Assets/__AstcOptimizerTemp/`), imported there, and deleted when finished.
+- Only textures (Texture2D) under `Assets/` are analyzed. Selected items that are not analyzed (assets in `Packages/`, assets that are not Texture2D such as materials) are "Excluded".
+  - Before you press the button, the number is shown to the right of the button, like "Excluded: 2". Hover over it to see the items and reasons.
+  - After you press the button, the items and reasons are shown as "Excluded:".
+- The button cannot be pressed when there are no textures to analyze.
+- During analysis, Unity keeps importing for each candidate format. While it does, "Importing" is shown and the Editor stops, so **the Editor can hardly be used**. Analyze folders with many textures when you can take a break.
+  - To stop, press "Cancel". Evaluated results are kept, and "Resume" continues from where it stopped.
+  - From the second time on, textures that have not changed use the saved measurements (cache), so analysis finishes with almost no imports.
 
-解析中は、ウィンドウの上部に進み具合が出ます。
+During analysis, the progress is shown at the top of the window.
 
-![解析中の進捗](images/02_analysis_progress.png)
+![Progress during analysis](images/en/02_analysis_progress.png)
 
-| 番号 | 内容 |
+| No. | Description |
 |---|---|
-| ① | 進捗（処理済みの件数 / 全体の件数） |
-| ② | 件数の内訳（キャッシュの再利用・今回の解析・失敗など）、今解析している素材と用途、処理の段階、経過時間と残り時間の目安 |
-| ③ | 「Cancel」: 今の処理が終わったところで止めます |
+| 1 | Progress (number processed / total) |
+| 2 | Breakdown of the counts (cache reused, analyzed this run, failed and so on), the texture being analyzed and its usage, the current step, and the elapsed and estimated remaining time |
+| 3 | "Cancel": stops when the current step finishes |
 
-途中で止めたときや、Editor を閉じて中断したときは、次に開いたときに「**Resume（続きから解析）**」が出ます。評価済みの候補は使い回して、続きから解析します。
+If you stopped the analysis, or it was interrupted because the Editor was closed, "**Resume (continue analysis)**" is shown the next time. It continues the analysis, reusing the candidates already evaluated.
 
-### 3. 結果の見方
+### 3. Reading the results
 
-各行の左のバッジが判定です。
+The badge at the left of each row is the result.
 
-| バッジ | 意味 |
+| Badge | Meaning |
 |---|---|
-| **推奨**（緑） | 画質の基準を満たし、今より容量が小さい形式があります。その中で最も小さい形式を推奨します。 |
-| **画質改善**（青） | 今の設定では元画像との差が基準を超えています。基準を満たす形式を提案します（容量は増えます）。 |
-| **現行維持**（灰） | 今より小さい形式は、どれも基準を満たしません。今の設定のままにします。 |
-| **要確認**（橙） | 自動では判定できませんでした。理由を見て、比較ウィンドウで確かめてください。 |
-| **失敗**（赤） | 解析できませんでした。理由を表示します。 |
-| **対象外**・**未解析**・**中断**（暗い灰） | 評価の対象ではない素材、まだ測っていない素材、途中で止めた素材です。 |
+| **Recommended** (green) | There are formats that meet the quality level and are smaller than now. The smallest of them is recommended. |
+| **Improve quality** (blue) | With the current settings, the difference from the original image exceeds the quality level. A format that meets it is suggested (the size increases). |
+| **Keep current** (gray) | No format smaller than now meets the quality level. The current settings are kept. |
+| **Check needed** (orange) | Could not be judged automatically. Read the reason and check in the comparison window. |
+| **Failed** (red) | Could not be analyzed. The reason is shown. |
+| **Not applicable**, **Not analyzed**, **Interrupted** (dark gray) | Textures that are not evaluated, textures not measured yet, and textures whose analysis was stopped. |
 
-![結果の行](images/03_result_rows.png)
+![Result rows](images/en/03_result_rows.png)
 
-| 番号 | 内容 |
+| No. | Description |
 |---|---|
-| ① | 「比較」: 比較ウィンドウを開きます（[5. 比較ウィンドウ](#5-比較ウィンドウで確かめる)）。 |
-| ② | 判定のバッジ。 |
-| ③ | 「適用」: この行の提案を適用します。 |
-| ④ | 適用した行では、「適用」の代わりに「元に戻す」が出ます。 |
-| ⑤ | 適用した行には「【適用済み: 形式】」が付きます。 |
+| 1 | "Compare": opens the comparison window ([5. Check in the comparison window](#5-check-in-the-comparison-window)). |
+| 2 | The result badge. |
+| 3 | "Apply": applies the suggestion of this row. |
+| 4 | On applied rows, "Revert" is shown instead of "Apply". |
+| 5 | Applied rows are marked "[Applied: format]". |
 
-ボタンの右には、「ファイル名 | 用途 | 現行の形式 | 推奨の形式 | 削減率（画質改善では容量の増加）| 理由」が並びます。注意があるときは「（注意 N 件: マウスを乗せると表示）」が付き、マウスを乗せると内容が出ます。
+To the right of the buttons, "file name \| usage \| current format \| recommended format \| saving (size increase for quality improvements) \| reason" is shown. When there are warnings, " (N warnings: hover to see)" is added, and hovering shows them.
 
-### 4. 画質の基準
+### 4. Quality level
 
-ウィンドウの上部の「画質の基準」で選びます。
+Choose it with "Quality level" at the top of the window.
 
-| 基準 | 考え方 |
+| Level | Approach |
 |---|---|
-| 厳しめ（画質優先） | 画質の落ち方が小さい素材だけを、小さい形式にします。 |
-| 標準（既定） | 画質と容量のバランスを取ります。 |
-| 緩め（容量優先） | 目に見える劣化をある程度許して、容量を優先します。 |
+| Strict (quality first) | Only textures whose quality drops little are moved to smaller formats. |
+| Standard (default) | Balances quality and size. |
+| Loose (size first) | Allows some visible degradation and prioritizes size. |
 
-- 基準を変えると、表示中の一覧を、保存済みの測定値だけで判定し直します（インポートし直さないので、すぐ終わります）。
-- 判定は mip 0（原寸）で行います。
-- 基準の数値は、検証用の画像で調整した暫定の値です。特に、法線マップとデータ用テクスチャの「標準」「緩め」は仮の値です。
+- Changing the level re-judges the list shown using only the saved measurements (no imports, so it finishes quickly).
+- Judging is done on mip 0 (full size).
+- The values of the levels are provisional values tuned with test images. In particular, "Standard" and "Loose" for normal maps and data textures are tentative.
 
-### 5. 比較ウィンドウで確かめる
+### 5. Check in the comparison window
 
-行の「**比較**」を押すと「ASTC 比較」ウィンドウ（英語の表示では「ASTC Compare」）が開きます。表示するのは、実際の Android 向けインポート結果を復号した、原寸の画像です。
+Pressing "**Compare**" on a row opens the "ASTC Compare" window. It shows full-size images decoded from the actual import results for Android.
 
-最初に並ぶ組み合わせは、判定によって変わります。
+The images shown first depend on the result.
 
-| 判定 | A | B | C |
+| Result | A | B | C |
 |---|---|---|---|
-| 画質改善 | 元画像（参照（非圧縮）） | 今の設定 | 提案の形式 |
-| 推奨など（候補がある） | 今の設定 | 推奨の形式 | なし |
-| 候補がない（現行維持など） | 元画像 | 今の設定 | なし |
+| Improve quality | Original image (Reference (uncompressed)) | Current settings | Suggested format |
+| Recommended and others (a candidate exists) | Current settings | Recommended format | None |
+| No candidate (Keep current and others) | Original image | Current settings | None |
 
-![比較ウィンドウ（推奨）](images/04_compare_recommend.png)
+![Comparison window (recommended)](images/en/04_compare_recommend.png)
 
-| 番号 | 名前 | 内容 |
+| No. | Name | Description |
 |---|---|---|
-| ① | A・B・C | 並べる画像を選びます。元画像「参照（非圧縮）」、今の設定「現行（形式）」、6 つの ASTC 形式から選べます。形式には判定（[合格] [不合格] [未評価] など）と「★推奨」が付きます。C で「（なし）」を選ぶと 2 枚の表示になります。 |
-| ② | Fit・100% | 「Fit」は画像全体を表示し、「100%」は原寸（1 テクセル = 画面の 1 ピクセル）で表示します。 |
-| ③ | 表示の設定 | チャンネル（Rgb / Red / Green / Blue / Alpha / Normal）、アルファの背景（Checker / Black / White / Gray。アルファ付きの色のときだけ選べます）、並べ方（Side By Side / Toggle）。 |
-| ④ | 切替 (Space) | 1 枚の表示に切り替え、押すたびに A → B → C の順に表示を切り替えます。Space キーでも切り替えられます。 |
-| ⑤ | 差分 | 2 枚目以降を、A との違いの色分けの表示にします。 |
-| ⑥ | 最も劣化した場所へ | 最後の画像（2 枚なら B、3 枚なら C。元画像なら、その前の画像）で、元画像との差が最も大きい場所を拡大し、枠で示します。 |
-| ⑦ | 画像の情報 | 各画像の名前・寸法・容量と、今の倍率。 |
-| ⑧ | 適用 | その画像の形式を、Import 設定に適用します（[比較ウィンドウから適用する](#比較ウィンドウから適用する)）。 |
+| 1 | A, B, C | Choose the images to show: the original image "Reference (uncompressed)", the current settings "Current (format)", or one of the six ASTC formats. Formats are marked with their result ([Passed], [Rejected], [Not evaluated] and so on) and "★Recommended". Choosing "(none)" for C shows two images. |
+| 2 | Fit, 100% | "Fit" shows the whole image, and "100%" shows it at full size (1 texel = 1 screen pixel). |
+| 3 | Display settings | Channel (Rgb / Red / Green / Blue / Alpha / Normal), alpha background (Checker / Black / White / Gray; available only for Color (with alpha)), layout (Side By Side / Toggle). |
+| 4 | Toggle (Space) | Switches to a single image and shows A → B → C in turn each time you press it. The Space key also switches. |
+| 5 | Diff | Shows the second and later images as colors that indicate the difference from A. |
+| 6 | Go to the worst area | Zooms in on the area where the last image (B for two images, C for three; the one before it if that is the original image) differs most from the original image, and outlines it. |
+| 7 | Image information | The name, dimensions and size of each image, and the current zoom. |
+| 8 | Apply | Applies the format of that image to the Import settings ([Apply from the comparison window](#apply-from-the-comparison-window)). |
 
-マウスの操作は、すべての画像で連動します。
+Mouse operations are linked across all images.
 
-| 操作 | 動き |
+| Operation | Effect |
 |---|---|
-| ホイール | マウスの位置を中心に拡大・縮小します（12.5%〜3200%）。 |
-| ドラッグ（左ボタン・中ボタン） | 表示する場所を動かします。 |
-| スクロールバー | 表示する場所を動かします。 |
+| Wheel | Zooms in or out around the mouse position (12.5% to 3200%). |
+| Drag (left or middle button) | Moves the area shown. |
+| Scroll bars | Move the area shown. |
 
-#### 画質改善の素材
+#### Textures to improve quality
 
-「画質改善」の行では、元画像・今の設定・提案の形式の 3 枚を並べて開きます。今の設定が元画像からどれだけ離れているか、提案でどれだけ近づくかを見比べられます。
+Rows marked "Improve quality" open with three images side by side: the original image, the current settings and the suggested format. You can compare how far the current settings are from the original image, and how much closer the suggestion gets.
 
-![比較ウィンドウ（画質改善の 3 枚並べ）](images/05_compare_improve.png)
+![Comparison window (three images for quality improvement)](images/en/05_compare_improve.png)
 
-#### 差分
+#### Diff
 
-① 「差分」を押すと、2 枚目以降の画像が、A との違いを色で示す表示になります。黒は同じで、青 → 緑 → 黄 → 赤の順に違いが大きくなります。赤になる差の大きさは、用途によって違います。
+Pressing (1) "Diff" shows the second and later images as colors that indicate the difference from A. Black means the same, and the difference grows in the order blue → green → yellow → red. The difference that turns red depends on the usage.
 
-- 色: 色差（ΔE2000）が 5 以上
-- 法線マップ: 法線の向きの違いが 10 度以上
-- データ用テクスチャ: R・G・B・A の値の違いの最大が 0.1 以上
+- Color: color difference (ΔE2000) of 5 or more
+- Normal map: difference in normal direction of 10 degrees or more
+- Data texture: maximum difference of the R, G, B and A values of 0.1 or more
 
-![差分の表示](images/06_compare_diff.png)
+![Diff view](images/en/06_compare_diff.png)
 
-#### 最も劣化した場所
+#### Worst area
 
-① 「B の最も劣化した場所へ」（3 枚のときは「C の…」）を押すと、元画像との差が最も大きい場所を、枠が画面いっぱいになる倍率で表示します。その場所は枠で示します。
+Pressing (1) "Go to B's worst area" ("Go to C's ..." for three images) shows the area that differs most from the original image, at the zoom where the outline fills the view. The area is outlined.
 
-![最も劣化した場所](images/07_compare_worst.png)
+![Worst area](images/en/07_compare_worst.png)
 
-#### まだ評価していない形式
+#### Formats not evaluated yet
 
-解析では、判定に必要な形式だけを測ります。① まだ測っていない形式（[未評価]）を選んで「最も劣化した場所へ」を押すと、メッセージと ② 「**評価する**」ボタンが出ます。押すと数秒でその形式を測り、最も劣化した場所を表示します。測った値はキャッシュに保存するので、次からはすぐ表示できます。判定（推奨など）は変わりません。
+Analysis measures only the formats needed for judging. When you choose (1) a format that has not been measured yet ([Not evaluated]) and press "Go to the worst area", a message and (2) the "**Evaluate**" button are shown. Pressing it measures the format in a few seconds and shows its worst area. The measurements are saved to the cache, so they are shown instantly next time. The result (recommended and so on) does not change.
 
-![未評価の形式と「評価する」](images/08_compare_evaluate.png)
+![A format not evaluated yet, and "Evaluate"](images/en/08_compare_evaluate.png)
 
-#### 法線マップ
+#### Normal maps
 
-法線マップは、① 「Normal」の表示で開きます。格納されている値ではなく、復号した法線を色で表示するので、見比べやすくなります。R / G / B / A を選ぶと、格納されている値を表示します。
+Normal maps open in the (1) "Normal" view. Instead of the stored values, the decoded normals are shown as colors, which makes them easier to compare. Choosing R / G / B / A shows the stored values.
 
-![法線マップの比較](images/09_compare_normal.png)
+![Comparing normal maps](images/en/09_compare_normal.png)
 
-### 6. 適用と元に戻す
+### 6. Apply and revert
 
-#### 1 件ずつ適用する
+#### Apply one by one
 
-行の「**適用**」を押します。
+Press "**Apply**" on a row.
 
-- 「推奨」の行は、すぐに適用します。
-- 「画質改善」の行は、容量が何 % 増えるかを確認するダイアログが出ます。「適用する」を選ぶと適用します。
+- "Recommended" rows are applied immediately.
+- For "Improve quality" rows, a dialog shows how many percent the size increases. Choose "Apply" to apply.
 
-#### まとめて適用する
+#### Apply all at once
 
-「**推奨をまとめて適用（N 件・X MiB 削減）**」を押すと、件数と削減量を確認するダイアログが出ます。「適用する」を選ぶと、まだ適用していない「推奨」をすべて適用します。
+Pressing "**Apply all recommended (N, saves X MiB)**" shows a dialog with the number and the saving. Choose "Apply" to apply all "Recommended" rows not applied yet.
 
-- 「画質改善」は含みません（行の「適用」から 1 件ずつ適用してください）。
-- すでに適用した素材（比較ウィンドウで別の形式を適用したものを含む）は含みません。上書きはしません。
-- 実行中は進捗バーが出て、途中で中断できます。中断しても、適用済みの分は個別に元に戻せます。
+- "Improve quality" rows are not included (apply them one by one with "Apply" on each row).
+- Textures already applied (including those where another format was applied in the comparison window) are not included. They are not overwritten.
+- A progress bar is shown while applying, and you can cancel it. Even if you cancel, the textures already applied can be reverted one by one.
 
-#### 比較ウィンドウから適用する
+#### Apply from the comparison window
 
-比較ウィンドウの画像の情報の行（A・B・C）の右端に、その形式の「**適用**」ボタンが出ます。推奨以外の形式を試して適用したいときや、「画質改善」の形式を目で確かめてから適用したいときに使います。
+At the right end of the image information rows (A, B, C) of the comparison window, an "**Apply**" button for that format is shown. Use it when you want to try and apply a format other than the recommended one, or apply an "Improve quality" format after checking it by eye.
 
-- 参照（非圧縮）と、今の設定と同じ形式の行には出ません。
-- 押すと確認のダイアログが出ます。形式、判定（[合格]・[不合格]・[未評価] など）、テクスチャのメモリの増減が出ます。合格していない形式や、まだ評価していない形式には注意が出ます。
-- 適用した形式の行には「適用済み」と「**元に戻す**」が出ます。ほかの形式の「適用」で、別の形式に適用し直すこともできます。元に戻すと、最初に適用する前の設定に戻ります。
-- 比較ウィンドウで適用・元に戻すと、解析ウィンドウの一覧にもすぐ反映されます（「【適用済み: 形式】」と「元に戻す」）。
-- 比較ウィンドウで適用した素材は、「推奨をまとめて適用」で上書きされません。
-- 適用しても、比較ウィンドウの「現行」の画像と一覧の判定は、解析したときのままです。今の設定で判定し直すときは、もう一度解析してください。
+- It is not shown on the rows of the reference (uncompressed) and of the format that is the same as the current settings.
+- Pressing it shows a confirmation dialog with the format, the result ([Passed], [Rejected], [Not evaluated] and so on) and the change in texture memory. A warning is shown for formats that did not pass or have not been evaluated yet.
+- The row of the applied format shows "Applied" and "**Revert**". You can also apply another format with its "Apply" button. Reverting returns to the settings before the first apply.
+- Applying or reverting in the comparison window is reflected immediately in the list of the analysis window ("[Applied: format]" and "Revert").
+- Textures applied in the comparison window are not overwritten by "Apply all recommended".
+- Applying does not change the "Current" image of the comparison window or the results in the list; they stay as analyzed. To judge again with the current settings, analyze again.
 
-#### 適用で変わるもの
+#### What applying changes
 
-- Android の設定に override を作り、**形式**と **Compressor Quality**（画質優先 = Best）だけを変えます。最大サイズなど、そのほかの値は今効いている値のままです。
-- 元画像、ほかのプラットフォームの設定、寸法、mip の数は変えません。
-- 適用した後、実際のインポート結果が期待どおりかを確かめます。違っていれば、その素材を元に戻します。
+- An override is created in the Android settings, and only the **format** and **Compressor Quality** (quality first = Best) are changed. Other values such as the max size stay as they are now.
+- The original image, the settings of other platforms, the dimensions and the mip count are not changed.
+- After applying, the tool checks that the actual import result is as expected. If not, that texture is reverted.
 
-次の場合は、何も変更せずに理由を表示します。
+In the following cases, nothing is changed and the reason is shown.
 
-- 解析した後に、元画像や Import 設定が変わった（もう一度解析してください）
-- ファイルが読み取り専用
-- 解析中・Play Mode 中・コンパイル中
+- The original image or the Import settings changed after analysis (analyze again)
+- The file is read-only
+- During analysis, in Play Mode, or while compiling
 
-#### 元に戻す
+#### Revert
 
-- 行の「**元に戻す**」で 1 件ずつ、「**適用したものをすべて元に戻す（M 件）**」でまとめて戻せます。
-- `.meta` は、適用する前と同じ内容に戻ります。
-- 適用した後に Import 設定を手で変えた素材は、確認のダイアログを出してから戻します（まとめて戻すときは戻さずに残し、行の「元に戻す」から個別に戻せます）。
-- 元に戻すための記録は、プロジェクトの `Library/ASTCTextureOptimizer/Transactions/` に保存します。**Library フォルダを消すと、このツールからは元に戻せません**（Git などで戻してください）。
+- Revert one by one with "**Revert**" on a row, or all at once with "**Revert all applied (M)**".
+- The `.meta` file returns to the same content as before applying.
+- Textures whose Import settings were changed by hand after applying are reverted after a confirmation dialog (when reverting all at once, they are left as they are, and you can revert them one by one with "Revert" on each row).
+- The records used to revert are saved in the project's `Library/ASTCTextureOptimizer/Transactions/`. **If you delete the Library folder, this tool can no longer revert** (use Git or similar to restore).
 
-### 7. キャッシュ
+### 7. Cache
 
-- 測った値は、プロジェクトの `Library/ASTCTextureOptimizer/Cache/` に保存します。画像そのものは保存しません。
-- 元画像と Import 設定が変わっていない素材は、もう一度解析しても、インポートせずに保存済みの値で判定します。
-- 形式と Compressor Quality だけを変えた場合（適用・元に戻すを含む）は、候補の測定値を使い回します。
-- 「キャッシュをすべて削除」で消せます。次の解析では、すべて測り直します。
+- Measured values are saved in the project's `Library/ASTCTextureOptimizer/Cache/`. The images themselves are not saved.
+- Textures whose original image and Import settings have not changed are judged with the saved values, without importing, even if analyzed again.
+- When only the format and Compressor Quality change (including apply and revert), the measurements of the candidates are reused.
+- "Delete all cache" deletes them. The next analysis measures everything again.
 
-### 8. 表示の言語
+### 8. Display language
 
-解析ウィンドウの右上の「表示の言語」で、ツールの表示の言語を選べます。解析ウィンドウと比較ウィンドウの両方が切り替わります。
+Choose the display language of the tool with "Language" at the top right of the analysis window. Both the analysis window and the comparison window switch.
 
-| 選択肢 | 表示 |
+| Option | Display |
 |---|---|
-| 自動（OS の言語）（既定） | OS の言語が日本語なら日本語、それ以外なら英語 |
-| 日本語 | 日本語 |
-| English | 英語 |
+| Auto (OS language) (default) | Japanese if the OS language is Japanese, otherwise English |
+| 日本語 | Japanese |
+| English | English |
 
-- 設定は Unity の EditorPrefs に保存します。このパソコンのすべてのプロジェクトで共通です。
-- 解析中でも切り替えられます。一覧の理由や注意も、解析し直さずにすぐ切り替わります。
-- 失敗したときのエラーの詳しい内容は、解析したときの言語のままです。また、Unity や .NET が出すメッセージは訳されません。
+- The setting is saved in Unity's EditorPrefs. It is shared by all projects on this computer.
+- You can switch even during analysis. The reasons and warnings in the list also switch immediately, without analyzing again.
+- The details of errors when something failed stay in the language at the time of analysis. Messages from Unity or .NET are not translated.
 
-## 対象と対象外
+## What is analyzed
 
-| 用途 | 条件 | 評価の方法 |
+| Usage | Condition | Evaluation |
 |---|---|---|
-| 色 | Texture Type が Default、sRGB オン、アルファがすべて不透明 | 色差（ΔE2000）、SSIM、部分ごとの最悪値 |
-| 色（アルファ付き） | 上と同じで、アルファに不透明でない画素がある | アルファの誤差と、黒・白・灰の背景に重ねたときの色差 |
-| 法線マップ | Texture Type が Normal map | 法線の向きの違い（角度）。Android の Normal Map Encoding（DXT5nm など）に合わせて復号します |
-| 色（HDR） | HDR 画像（EXR・HDR）、Texture Type が Default、sRGB オン | HDR の値に戻し、露出を数段階変えて、色と同じ指標で測ります。判定は一番悪い露出の値で行います |
-| データ（Linear） | Texture Type が Default、sRGB オフ（マスクなど） | R・G・B・A それぞれの値の誤差。0 か 1 に近い値だけのチャンネル（Metallic など）は、0.5 を境にした区分の違いも見ます |
+| Color | Texture Type is Default, sRGB on, alpha fully opaque | Color difference (ΔE2000), SSIM, worst local values |
+| Color (with alpha) | Same as above, with pixels whose alpha is not opaque | Alpha error, and color difference when composited over black, white and gray backgrounds |
+| Normal map | Texture Type is Normal map | Difference in normal direction (angle). Decoded according to the Android Normal Map Encoding (DXT5nm and so on) |
+| Color (HDR) | HDR images (EXR, HDR), Texture Type is Default, sRGB on | Decoded back to HDR values and measured with the same metrics as Color at several exposures. The judgment uses the values at the worst exposure |
+| Data (Linear) | Texture Type is Default, sRGB off (masks and so on) | Error of each of the R, G, B and A values. For channels with values near only 0 or 1 (such as Metallic), the difference in classification at 0.5 is also checked |
 
-### スカイボックスなどの Cube
+### Cube textures such as skyboxes
 
-Texture Shape が Cube のテクスチャ（Texture Type は Default）も解析できます。
+Textures whose Texture Shape is Cube (with Texture Type Default) can also be analyzed.
 
-- 6 面を横に並べた 1 枚の画像として評価します。比較ウィンドウでも、左から +X、−X、+Y、−Y、+Z、−Z の順に並びます。
-- 寸法は 1 面の大きさで、メモリは 6 面の合計です。
-- 面と面の継ぎ目が目立つかどうかは評価しません。気になる場合は、Unity の Scene ビューなどで確かめてください。
-- HDR 画像（EXR・HDR）から作った Cube も解析できます（下の「HDR 画像（EXR・HDR）」を見てください）。
+- The six faces are evaluated as one image, placed side by side. In the comparison window they are shown from left to right in the order +X, −X, +Y, −Y, +Z, −Z.
+- The size shown is the size of one face, and the memory is the total of the six faces.
+- Whether the seams between faces are visible is not evaluated. If that matters, check it in Unity's Scene view or a similar view.
+- Cube textures made from HDR images (EXR, HDR) can also be analyzed (see "HDR images (EXR, HDR)" below).
 
-### HDR 画像（EXR・HDR）
+### HDR images (EXR, HDR)
 
-HDR 画像は、Android では次のどちらかの形で持たれます。どちらも解析でき、2D と Cube（スカイボックス）の両方に対応しています。
+On Android, an HDR image is stored in one of the following two ways. Both can be analyzed, for 2D and for Cube (skyboxes).
 
-| 今の Android の形式 | 中身 | 候補 |
+| Current Android format | Content | Candidates |
 |---|---|---|
-| ASTC（4x4〜12x12。Unity の既定はこちら） | RGBM という符号化（アルファに明るさの倍率を入れる）で、HDR の値を LDR の ASTC に収めたもの | ASTC の 6 形式 |
-| ASTC HDR（4x4〜12x12） | HDR の値をそのまま持つ ASTC | ASTC HDR の 6 形式 |
+| ASTC (4x4 to 12x12; this is Unity's default) | HDR values stored in LDR ASTC with the RGBM encoding (a brightness multiplier in alpha) | The 6 ASTC formats |
+| ASTC HDR (4x4 to 12x12) | ASTC that holds the HDR values as they are | The 6 ASTC HDR formats |
 
-- 候補は、今の持ち方と同じ系統の中だけから探します。ASTC から ASTC HDR へ（またはその逆）の変更は提案しません。ASTC HDR は対応していない端末があるためです。
-- HDR の値は画面にそのまま出せないので、露出を変えた画像で評価します。露出の範囲は、素材の明るさから自動で決めます（明るい部分が白飛びしない露出から、暗い部分が見える露出まで）。その範囲で一番悪い値を使って判定します。
-- 比較ウィンドウでは、ツールバーの「露出」で、見る露出を切り替えられます。開いたときは、劣化が一番大きかった露出になっています。「最も劣化した場所へ」は、その露出に切り替えてから移動します。
-- アルファは評価しません。
-- 評価は Unity Editor での復号の結果で行います。実機での見え方（トーンマッピングや露出の設定）とは違うことがあります。
-- 色空間が Linear のプロジェクトだけが対象です。
+- Candidates are searched only within the same family as the current format. A change from ASTC to ASTC HDR (or the reverse) is not suggested, because some devices do not support ASTC HDR.
+- HDR values cannot be shown on screen as they are, so the evaluation uses images at several exposures. The exposure range is decided automatically from the brightness of the texture (from the exposure where bright areas are not blown out to the exposure where dark areas become visible). The judgment uses the worst value in that range.
+- In the comparison window, "Exposure" in the toolbar switches the exposure to look at. When the window opens, it is set to the exposure with the largest degradation. "Go to the worst area" switches to that exposure before moving.
+- Alpha is not evaluated.
+- The evaluation uses the result of decoding in the Unity Editor. It can differ from how the texture looks on a device (tone mapping and exposure settings).
+- Only projects whose color space is Linear are supported.
 
-次の素材は、解析の対象に集めません。直接選んだときは「除外」になり、理由が出ます。フォルダを選んだときは、件数にも「除外」にも入りません。
+The following textures are not collected for analysis. When selected directly, they are "Excluded" with a reason. When a folder is selected, they are counted neither in the number nor in "Excluded".
 
-- `Assets/` の外（`Packages/`、`Library/` など）、ツールの一時フォルダ、シンボリックリンク経由の素材
-- Import 設定（TextureImporter）を持たない素材。スクリプトで作った Texture2D の `.asset`、フォント、TextMesh Pro のフォント、地形など、中に Texture2D を持つだけの素材です。形式を作ったスクリプトや素材の側で決まるので、このツールでは変えられません。
+- Assets outside `Assets/` (`Packages/`, `Library/` and so on), the tool's temporary folder, and assets reached through symbolic links
+- Assets without Import settings (TextureImporter). These are assets that only contain a Texture2D, such as Texture2D `.asset` files created by scripts, fonts, TextMesh Pro fonts and terrains. Their format is decided by the script or the asset that creates them, so this tool cannot change it.
 
-次の素材は、解析はしますが、一覧に「対象外」と理由が出ます。
+The following textures are analyzed, but shown as "Not applicable" with a reason in the list.
 
-- HDR 画像（EXR・HDR）で、sRGB オフのもの、Texture Type が Default 以外のもの、色空間が Gamma のプロジェクトのもの
-- 2D と Cube 以外の形状（配列、3D）
-- Cube で、Texture Type が Default 以外のもの
-- Sprite、Lightmap など、Default と Normal map 以外の Texture Type
-- 今の Android の設定が ASTC 以外の形式になっている素材（HDR 画像では、ASTC と ASTC HDR 以外。LDR の画像を ASTC HDR にしている素材も対象外です）
+- HDR images (EXR, HDR) with sRGB off, with a Texture Type other than Default, or in a project whose color space is Gamma
+- Shapes other than 2D and Cube (arrays, 3D)
+- Cube textures whose Texture Type is not Default
+- Texture Types other than Default and Normal map, such as Sprite and Lightmap
+- Textures whose current Android settings use a format other than ASTC (for HDR images, other than ASTC and ASTC HDR; LDR images set to ASTC HDR are also not applicable)
 
-## 判定の仕組み
+## How judging works
 
-1. 元画像を非圧縮（RGBA32。HDR 画像は RGBAHalf）でインポートし、比べる基準（参照）にします。
-2. 今の設定と、各候補の形式（Compressor Quality は Best）を実際にインポートし、Unity で復号します。
-3. 用途ごとの指標で、参照と比べます。全体の平均だけでなく、部分ごと（タイル）の最も悪い値も見ます。
-4. 元画像との差が基準以内で、かつ今の設定より大きく悪化しない候補のうち、最も容量が小さいものを推奨します。
+1. The original image is imported uncompressed (RGBA32; RGBAHalf for HDR images) and used as the reference for comparison.
+2. The current settings and each candidate format (Compressor Quality is Best) are actually imported and decoded in Unity.
+3. They are compared with the reference using metrics for each usage. Not only the overall average but also the worst value of each local area (tile) is checked.
+4. Among the candidates whose difference from the original image is within the quality level and that are not much worse than the current settings, the smallest is recommended.
 
-- 判定は mip 0（原寸）で行います。測定は全 mip で行い、保存します。
-- 容量は、ASTC のブロック数から計算したテクスチャのメモリ量（mip を含む）の推定値です。
+- Judging is done on mip 0 (full size). All mips are measured and saved.
+- The size is an estimate of the texture memory (including mips) calculated from the number of ASTC blocks.
 
-## 制約と注意
+## Limitations and notes
 
-- 数値の基準を満たしても、見た目の劣化がないとは限りません。適用する前に、比較ウィンドウで目で確かめてください。
-- 実機での見え方や、ライティングを当てたときの見え方は保証しません。
-- アルファテストの cutoff はマテリアルから読み取りません。アルファ付きの素材は、半透明として判定します。
-- 動作を確認したのは Windows・表示スケール 100% だけです。高 DPI の表示スケールでの原寸表示は確かめていません。
-- 解析中は Unity のインポートが続くため、Editor はほとんど操作できません。
-- 比較ウィンドウの内容は、Editor のスクリプトの再読み込みで消えます（もう一度「比較」を押してください）。
+- Meeting the numeric quality level does not guarantee that there is no visible degradation. Check by eye in the comparison window before applying.
+- The appearance on actual devices or under lighting is not guaranteed.
+- The alpha test cutoff is not read from materials. Textures with alpha are judged as semi-transparent.
+- Tested only on Windows with a display scale of 100%. The full-size display at high-DPI display scales has not been checked.
+- During analysis, Unity keeps importing, so the Editor can hardly be used.
+- The content of the comparison window is lost when the Editor reloads scripts (press "Compare" again).
 
-## ツールが作るファイル
+## Files created by the tool
 
-| 場所 | 内容 |
+| Location | Content |
 |---|---|
-| `Library/ASTCTextureOptimizer/Cache/` | 測定値のキャッシュ |
-| `Library/ASTCTextureOptimizer/Transactions/` | 元に戻すための記録 |
-| `Library/ASTCTextureOptimizer/Jobs/LastJob.json` | 解析の進み具合（中断したときの再開用） |
-| `Assets/__AstcOptimizerTemp/` | 解析中の一時フォルダ（終わると消します） |
+| `Library/ASTCTextureOptimizer/Cache/` | Cache of measurements |
+| `Library/ASTCTextureOptimizer/Transactions/` | Records used to revert |
+| `Library/ASTCTextureOptimizer/Jobs/LastJob.json` | Progress of analysis (for resuming after an interruption) |
+| `Assets/__AstcOptimizerTemp/` | Temporary folder during analysis (deleted when finished) |
 
-## リポジトリの構成
+## Repository structure
 
-| 場所 | 内容 |
+| Location | Content |
 |---|---|
-| `Packages/com.tn.astc-texture-optimizer/` | パッケージの本体。`README.html` は、この README を画像付きで 1 つにまとめたものです（英語版は `README.en.html`）。 |
-| `Assets/AstcOptimizerDev/` | 開発と検証用（テスト、テスト画像の生成）。パッケージには含まれません。 |
-| `images/` | この README の画像（英語版の画像は `images/en/`） |
+| `Packages/com.tn.astc-texture-optimizer/` | The package itself. `README.en.html` is this README combined into one file with images (`README.html` is the Japanese version). |
+| `Assets/AstcOptimizerDev/` | For development and testing (tests, generating test images). Not included in the package. |
+| `images/en/` | Images of this README (the Japanese version uses `images/`) |
 
-## 画面キャプチャの画像について
+## About the images in the screenshots
 
-画面キャプチャに写っているテクスチャは、[Poly Haven](https://polyhaven.com/) と [ambientCG](https://ambientcg.com/) の CC0 の素材です。取得元の一覧は `Assets/AstcOptimizerDev/RealTextures/SOURCES.md` にあります（画像そのものはリポジトリに含めていません）。
+The textures in the screenshots are CC0 assets from [Poly Haven](https://polyhaven.com/) and [ambientCG](https://ambientcg.com/). The list of sources is in `Assets/AstcOptimizerDev/RealTextures/SOURCES.md` (the images themselves are not included in the repository).
 
-## ライセンス
+## License
 
-MIT License。[LICENSE](LICENSE) を参照してください。
+MIT License. See [LICENSE](LICENSE).
